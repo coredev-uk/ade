@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	chromav2 "github.com/alecthomas/chroma/v2"
+	stylesv2 "github.com/alecthomas/chroma/v2/styles"
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/formatters"
 	"github.com/alecthomas/chroma/v3/lexers"
@@ -21,6 +23,8 @@ import (
 )
 
 // Style names, registered so glamour's code blocks can use them by name.
+// glamour renders through chroma v2 and ADE through v3, so both registries
+// carry them.
 const (
 	ColourStyle = "ade"
 	MonoStyle   = "ade-mono"
@@ -31,7 +35,7 @@ const (
 const Formatter = "terminal16m"
 
 var (
-	colourStyle = chroma.MustNewStyle(ColourStyle, chroma.StyleEntries{
+	colourEntries = chroma.StyleEntries{
 		chroma.Comment:             "italic #7a7a7a",
 		chroma.CommentPreproc:      "#7a7a7a",
 		chroma.Keyword:             "bold #b05fd0",
@@ -52,8 +56,8 @@ var (
 		chroma.GenericSubheading:   "bold #3b7dd8",
 		chroma.GenericEmph:         "italic",
 		chroma.GenericStrong:       "bold",
-	})
-	monoStyle = chroma.MustNewStyle(MonoStyle, chroma.StyleEntries{
+	}
+	monoEntries = chroma.StyleEntries{
 		chroma.Comment:        "italic",
 		chroma.CommentPreproc: "italic",
 		chroma.Keyword:        "bold",
@@ -61,12 +65,30 @@ var (
 		chroma.GenericHeading: "bold",
 		chroma.GenericEmph:    "italic",
 		chroma.GenericStrong:  "bold",
-	})
+	}
+	colourStyle = chroma.MustNewStyle(ColourStyle, colourEntries)
+	monoStyle   = chroma.MustNewStyle(MonoStyle, monoEntries)
 )
 
 func init() {
 	styles.Register(colourStyle)
 	styles.Register(monoStyle)
+	stylesv2.Register(styleV2(ColourStyle, colourEntries))
+	stylesv2.Register(styleV2(MonoStyle, monoEntries))
+}
+
+// styleV2 is the chroma v2 copy of a style, for glamour. Token types are
+// matched by name, since the two modules number them independently.
+func styleV2(name string, entries chroma.StyleEntries) *chromav2.Style {
+	out := make(chromav2.StyleEntries, len(entries))
+	for t, s := range entries {
+		t2, err := chromav2.TokenTypeString(t.String())
+		if err != nil {
+			panic("syntax: chroma v2 has no token type " + t.String())
+		}
+		out[t2] = s
+	}
+	return chromav2.MustNewStyle(name, out)
 }
 
 // NoColor reports whether the environment asks for no colour (NO_COLOR set to
@@ -152,7 +174,7 @@ func (h *Highlighter) Line(s string) string {
 }
 
 func (h *Highlighter) format(s string) string {
-	it, err := h.lexer.Tokenise(nil, s)
+	it, err := h.lexer.Tokenise(s)
 	if err != nil {
 		return s
 	}
@@ -175,7 +197,7 @@ func Patch(patch string, noColor bool) string {
 	if l == nil {
 		return patch
 	}
-	it, err := chroma.Coalesce(l).Tokenise(nil, patch)
+	it, err := chroma.Coalesce(l).Tokenise(patch)
 	if err != nil {
 		return patch
 	}
