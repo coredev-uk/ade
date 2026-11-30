@@ -72,7 +72,7 @@
           pname = "ade";
           version = self.shortRev or "dev";
           src = src pkgs;
-          vendorHash = "sha256-cfbayiqy3yVH+EPCRHZE2Y9btiZ7yzT1rq92VEu/efk=";
+          vendorHash = "sha256-l2/s7nMJ7ObH56FtIRp9z6MzOGXJ5NRsBAAUsr31N60=";
           proxyVendor = true; # hash tracks go.mod/go.sum only, not which packages are imported
           subPackages = [ "cmd/ade" ];
           env = goEnv;
