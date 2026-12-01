@@ -179,6 +179,9 @@ func (m *Mirror) Parents(ctx context.Context, refs []forge.Ref) (map[forge.Ref]f
 }
 
 func (m *Mirror) Children(ctx context.Context, parent forge.Ref) ([]forge.Ref, error) {
+	if err := m.take("Children"); err != nil {
+		return nil, err
+	}
 	pr, ok := m.Forge.(forge.Parenter)
 	if !ok {
 		return nil, forge.ErrUnavailable
@@ -195,6 +198,12 @@ func (m *Mirror) SetParent(ctx context.Context, child, parent forge.Ref) error {
 		return forge.ErrUnavailable
 	}
 	return pr.SetParent(ctx, child, parent)
+}
+
+// Tasks forwards to the wrapped forge; one without tasks has none.
+func (m *Mirror) Tasks() bool {
+	tw, ok := m.Forge.(forge.TaskWriter)
+	return ok && tw.Tasks()
 }
 
 // ReviewerGroupMembers forwards to the wrapped forge, which the embedded

@@ -123,7 +123,7 @@ func (p *pipeline) work(ctx context.Context, me forge.User, sprints []domain.Spr
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("issue links: %w", err)
 	}
-	cands, err := p.candidates(ctx, repos, links)
+	cands, err := p.candidates(ctx, repos, tracker, links, parents)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("child issues: %w", err)
 	}
@@ -498,8 +498,10 @@ func (p *pipeline) loadRepos(ctx context.Context, me forge.User) ([]repoData, er
 }
 
 // candidates are the issues that may be children of a tracker issue: the
-// recently active ones of every repo plus linked children that were not.
-func (p *pipeline) candidates(ctx context.Context, repos []repoData, links [][]forge.Link) ([]forge.Issue, error) {
+// recently active ones of every repo plus linked or hierarchy children that
+// were not. A child found through the hierarchy is recorded in parents, since
+// a task placed under its tracker issue has no link to say so.
+func (p *pipeline) candidates(ctx context.Context, repos []repoData, tracker []forge.Issue, links [][]forge.Link, parents map[forge.Ref]forge.Ref) ([]forge.Issue, error) {
 	var lists [][]forge.Issue
 	seen := map[forge.Ref]bool{}
 	for _, r := range repos {
@@ -514,6 +516,40 @@ func (p *pipeline) candidates(ctx context.Context, repos []repoData, links [][]f
 			if domain.IsChildLink(l) && !seen[l.Ref] && p.knownProject(l.Ref.Project) {
 				seen[l.Ref] = true
 				missing = append(missing, l.Ref)
+			}
+		}
+	}
+	if pr, ok := p.f.(forge.Parenter); ok {
+		kids := make([][]forge.Ref, len(tracker))
+		errs := make([]error, len(tracker))
+		if err := parallel(ctx, len(tracker), func(ctx context.Context, i int) error {
+			kids[i], errs[i] = pr.Children(ctx, tracker[i].Ref)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for i, k := range kids {
+			switch {
+			case errors.Is(errs[i], forge.ErrUnavailable):
+				continue
+			case errs[i] != nil:
+				p.warnings = append(p.warnings, fmt.Sprintf("children of %s: %v", tracker[i].Ref, errs[i]))
+				continue
+			}
+			for _, ref := range k {
+				if !p.knownProject(ref.Project) {
+					continue
+				}
+				if _, ok := parents[ref]; !ok {
+					parents[ref] = tracker[i].Ref
+				}
+				if !seen[ref] {
+					seen[ref] = true
+					missing = append(missing, ref)
+				}
 			}
 		}
 	}

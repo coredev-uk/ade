@@ -12,7 +12,7 @@
 │   ○ Browse       worktree on the default branch; no for… │
 │  Child issue ────────────────── conventions.child_issue  │
 │   ● auto    a child when the repo is not the tracker's   │
-│   ○ always  always a child issue                         │
+│   ○ always  always a child (a task on GitLab)            │
 │ … 2 more rows a taller terminal shows them               │
 │ space select   b branch   B base   m mode   c child   a  │
 │ main pane   enter continue   esc cancel                  │

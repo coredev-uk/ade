@@ -4,8 +4,8 @@
                               [m│[m                                                                                                  [m│[m
                               [m│[m  [1mConfirm[m [2m───────────────────────────────────────────────────────[m [2m5 forge writes · 2 local steps[m  [m│[m
                               [m│[m [m●━[m [1mapi[m [2made-demo-env/api[m                                                                          [m│[m
-                              [m│[m [m┣━[m [1m+ forge[m create child issue in ade-demo-env/api: Retry failed webhook deliveries               [m│[m
-                              [m│[m [m┣━[m [1m+ forge[m link ade-demo-env/tracker#3 relates_to the child (and Parent: line)                   [m│[m
+                              [m│[m [m┣━[m [1m+ forge[m create task in ade-demo-env/api: Retry failed webhook deliveries                      [m│[m
+                              [m│[m [m┣━[m [1m+ forge[m place the task under ade-demo-env/tracker#3 (and Parent: line)                        [m│[m
                               [m│[m [m┣━[m [1m+ forge[m create branch <child iid>-retry-failed-webhook-deliveries from main                   [m│[m
                               [m│[m [m┣━[m [1m+ forge[m open draft MR <child iid>-retry-failed-webhook-deliveries → main from template Defau… [m│[m
                               [m│[m [m┣━[m + local fetch, add worktree …/root/demo-gl/api/<child iid>-retry-failed-webhook-deliveries    [m│[m

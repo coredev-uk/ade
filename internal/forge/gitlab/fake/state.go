@@ -59,7 +59,9 @@ type issue struct {
 	Weight    *int       // Premium only
 	Epic      string     // Premium only
 	// Parent is the work item hierarchy parent (GraphQL only, never in REST).
-	Parent  *issue
+	Parent *issue
+	// Type is "task" for a task; empty is an issue.
+	Type    string
 	Created time.Time
 	Updated time.Time
 	Closed  *time.Time

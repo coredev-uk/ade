@@ -144,6 +144,11 @@ func (e *Env) discoverTarget(ctx context.Context, item domain.WorkItem, m *confi
 		if err != nil {
 			return f, err
 		}
+		// findChild has asked for the hierarchy, so Tasks now knows whether the
+		// instance has work items.
+		if tw, ok := e.Forge.(forge.TaskWriter); ok && m.Conventions.ChildType != "issue" {
+			f.Tasks = tw.Tasks()
+		}
 		if warn != "" {
 			f.Warnings = append(f.Warnings, warn)
 		}
@@ -303,12 +308,20 @@ func (e *Env) findChild(ctx context.Context, tracker forge.Issue, project string
 		// Where the instance has no hierarchy this is an error to ignore.
 		if kids, herr := pr.Children(ctx, tracker.Ref); herr == nil {
 			for _, k := range kids {
-				if k.Project == project && !slices.Contains(refs, k) {
+				if k.Project != project {
+					continue
+				}
+				// A child placed under the tracker in the hierarchy is tied to it.
+				if !slices.Contains(refs, k) {
 					refs = append(refs, k)
 				}
+				isLinked[k] = true
 			}
 		} else if ctx.Err() != nil {
 			return nil, false, "", ctx.Err()
+		} else if !errors.Is(herr, forge.ErrUnavailable) {
+			// A placed task has no link: without this read a re-run would place it again.
+			return nil, false, "", fmt.Errorf("children of %s: %w", tracker.Ref, herr)
 		}
 	}
 	var found []forge.Issue

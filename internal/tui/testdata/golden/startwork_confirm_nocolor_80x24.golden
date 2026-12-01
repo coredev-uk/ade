@@ -4,7 +4,7 @@
 [m│[m                                                                              [m│[m
 [m│[m  [1mConfirm[m [2m───────────────────────────────────[m [2m5 forge writes · 2 local steps[m  [m│[m
 [m│[m [m●━[m [1mapi[m [2made-demo-env/api[m                                                      [m│[m
-[m│[m [m┗━[m [1m+ forge[m child issue, link, branch, draft MR[2m · [m+ local worktree, workspace [m│[m
+[m│[m [m┗━[m [1m+ forge[m child, link, branch, draft MR[2m · [m+ local worktree, workspace       [m│[m
 [m│[m [2m┃[m [1m+ forge[m set workflow::in progress on ade-demo-env/tracker#3                [m│[m
 [m│[m                                                                              [m│[m
 [m│[m  [1mMR · api[m [2m────────────────────────────────────────────────[m [2mtemplate Default[m  [m│[m

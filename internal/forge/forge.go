@@ -193,6 +193,9 @@ type Issue struct {
 	Weight      *int       `json:"weight,omitempty"` // nil: unweighted (never 0)
 	Tasks       TaskCount  `json:"tasks"`
 	Epic        string     `json:"epic,omitempty"` // parent epic title, when readable
+	// Task reports the issue is a task (GitLab issue_type "task"), the type a
+	// forge nests under an issue; false for an issue and where the forge has no tasks.
+	Task bool `json:"task,omitempty"`
 	// Comments counts human comments (system notes excluded); nil when the
 	// listing did not say. Zero lets callers skip fetching the discussion.
 	Comments  *int       `json:"comments,omitempty"`

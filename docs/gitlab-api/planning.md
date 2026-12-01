@@ -151,7 +151,7 @@ Params (docs):
 | `weight` | integer | >= 0. Premium/Ultimate. |
 | `epic_id` | integer | Premium/Ultimate. |
 | `epic_iid` | integer | Deprecated. |
-| `issue_type` | string | `issue` (default), `incident`, `test_case`, `task`. |
+| `issue_type` | string | `issue` (default), `incident`, `test_case`, `task`. ADE sends `task` for the child of a tracker issue (`conventions.child_type`); the response then has `"type": "TASK"`, `"issue_type": "task"`, `references.full` = `group/proj#N` and `web_url` = `.../-/work_items/N`. |
 | `severity` | string | Incidents only. |
 | `created_at`, `iid` | | Admin / owner only. |
 | `discussion_to_resolve`, `merge_request_to_resolve_discussions_of` | | |

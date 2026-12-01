@@ -65,6 +65,9 @@ func (c *Client) CreateIssue(ctx context.Context, project string, d forge.IssueD
 	if d.Weight != nil {
 		body["weight"] = *d.Weight
 	}
+	if d.Task {
+		body["issue_type"] = "task"
+	}
 	var w wireIssue
 	if err := c.send(ctx, http.MethodPost, projectPath(project)+"/issues", body, &w); err != nil {
 		return forge.Issue{}, err

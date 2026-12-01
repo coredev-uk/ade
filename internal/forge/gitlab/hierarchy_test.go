@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/coredev-uk/ade/internal/forge"
@@ -55,16 +56,47 @@ func TestHierarchyBatchesAtMost25IssuesPerRequest(t *testing.T) {
 	}
 }
 
-func TestSetParentPlacesTheChildUnderTheTracker(t *testing.T) {
+func TestSetParentPlacesATaskUnderTheTracker(t *testing.T) {
 	srv := fake.New(fake.Free)
 	defer srv.Close()
 	c := gitlab.New(srv.URL, fake.Token)
-	child, parent := issueRef(apiProj, 1), issueRef(trackerProj, 3)
-	if err := c.SetParent(context.Background(), child, parent); err != nil {
+	parent := issueRef(trackerProj, 3)
+	task, err := c.CreateIssue(context.Background(), apiProj, forge.IssueDraft{Title: "Task", Task: true})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := srv.Parent(child); !ok || got != parent {
-		t.Errorf("parent of %s = %v, %v", child, got, ok)
+	if err := c.SetParent(context.Background(), task.Ref, parent); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := srv.Parent(task.Ref); !ok || got != parent {
+		t.Errorf("parent of %s = %v, %v", task.Ref, got, ok)
+	}
+}
+
+// GitLab nests a task under an issue, not an issue under an issue, and not a
+// child that is already linked to the parent.
+func TestSetParentRefusesAnIssueAndALinkedTask(t *testing.T) {
+	srv := fake.New(fake.Free)
+	defer srv.Close()
+	c := gitlab.New(srv.URL, fake.Token)
+	ctx := context.Background()
+	parent := issueRef(trackerProj, 3)
+	if err := c.SetParent(ctx, issueRef(apiProj, 1), parent); !errors.Is(err, forge.ErrParentRefused) {
+		t.Errorf("issue under issue: err = %v, want ErrParentRefused", err)
+	}
+	task, err := c.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Task", Task: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.LinkIssues(ctx, parent, task.Ref, "relates_to"); err != nil {
+		t.Fatal(err)
+	}
+	err = c.SetParent(ctx, task.Ref, parent)
+	if err == nil || !strings.Contains(err.Error(), "linked work item") {
+		t.Errorf("linked task: err = %v, want the linked-parent refusal", err)
+	}
+	if _, ok := srv.Parent(task.Ref); ok {
+		t.Error("a linked task was placed")
 	}
 }
 
@@ -72,11 +104,16 @@ func TestSetParentRefusedIsErrParentRefused(t *testing.T) {
 	srv := fake.New(fake.Free, fake.WithRefusedParents())
 	defer srv.Close()
 	c := gitlab.New(srv.URL, fake.Token)
-	err := c.SetParent(context.Background(), issueRef(apiProj, 1), issueRef(trackerProj, 3))
+	ctx := context.Background()
+	task, err := c.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Task", Task: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.SetParent(ctx, task.Ref, issueRef(trackerProj, 3))
 	if !errors.Is(err, forge.ErrParentRefused) {
 		t.Fatalf("err = %v, want ErrParentRefused", err)
 	}
-	if _, ok := srv.Parent(issueRef(apiProj, 1)); ok {
+	if _, ok := srv.Parent(task.Ref); ok {
 		t.Error("a refused parent was set")
 	}
 }
@@ -155,7 +192,11 @@ func TestSetParentForbiddenDoesNotDisableTheHierarchyReads(t *testing.T) {
 	cases := srv.SeedHierarchyCases()
 	c := gitlab.New(srv.URL, fake.Token)
 	ctx := context.Background()
-	if err := c.SetParent(ctx, issueRef(apiProj, 1), issueRef(trackerProj, 3)); err == nil {
+	task, err := c.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Task", Task: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetParent(ctx, task.Ref, issueRef(trackerProj, 3)); err == nil {
 		t.Fatal("a forbidden write succeeded")
 	}
 	got, err := c.Parents(ctx, []forge.Ref{cases.HierarchyOnly.Child})
