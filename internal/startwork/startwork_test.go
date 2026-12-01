@@ -40,7 +40,8 @@ func TestStartDraftCreatesLinkedChildMRAndWorktree(t *testing.T) {
 				t.Fatalf("target = %+v", api)
 			}
 
-			// The child: copies type label, assignee and milestone, names its parent.
+			// The child names its parent and is assigned; it copies nothing else
+			// (no labels, milestone, weight or iteration), on any tier.
 			child, err := h.forge.Issue(ctx, *api.Child)
 			if err != nil {
 				t.Fatal(err)
@@ -48,21 +49,12 @@ func TestStartDraftCreatesLinkedChildMRAndWorktree(t *testing.T) {
 			if child.Ref.Project != apiProj || !strings.HasPrefix(child.Description, "Parent: "+tracker+"#3") {
 				t.Errorf("child = %+v", child)
 			}
-			if !slices.Equal(child.Labels, []string{"type::story"}) {
-				t.Errorf("child labels = %v, want only the type label", child.Labels)
-			}
 			if len(child.Assignees) != 1 || child.Assignees[0].Username != "sandbox-dev" {
 				t.Errorf("child assignees = %v", child.Assignees)
 			}
-			if child.Milestone == nil || child.Milestone.Title != "Sprint 42" {
-				t.Errorf("child milestone = %+v", child.Milestone)
-			}
-			if tier == fake.Premium {
-				if child.Iteration == nil || child.Weight == nil || *child.Weight != 2 {
-					t.Errorf("premium child iteration/weight = %+v / %v, want copied", child.Iteration, child.Weight)
-				}
-			} else if child.Iteration != nil || child.Weight != nil {
-				t.Errorf("free child has iteration/weight: %+v %v", child.Iteration, child.Weight)
+			if len(child.Labels) != 0 || child.Milestone != nil || child.Weight != nil || child.Iteration != nil {
+				t.Errorf("child copied from the tracker: labels %v, milestone %+v, weight %v, iteration %+v",
+					child.Labels, child.Milestone, child.Weight, child.Iteration)
 			}
 
 			// A task under the tracker in the hierarchy; the parent replaces the link.
@@ -93,6 +85,9 @@ func TestStartDraftCreatesLinkedChildMRAndWorktree(t *testing.T) {
 			}
 			if !mr.Draft || mr.SourceBranch != wantBranch || mr.TargetBranch != "main" {
 				t.Errorf("mr = %+v", mr)
+			}
+			if len(mr.Assignees) != 1 || mr.Assignees[0].Username != "sandbox-dev" {
+				t.Errorf("MR assignees = %+v, want you (sandbox-dev)", mr.Assignees)
 			}
 			for _, want := range []string{"Closes #3", "Part of " + tracker + "#3", "## Testing"} {
 				if !strings.Contains(mr.Description, want) {
@@ -135,8 +130,8 @@ func TestStartDraftCreatesLinkedChildMRAndWorktree(t *testing.T) {
 			if slices.Contains(actions, "forge.issue.link") {
 				t.Errorf("a task placed under its tracker was also linked: %v", actions)
 			}
-			if tier == fake.Premium && !slices.Contains(actions, "forge.issue.iteration") {
-				t.Errorf("iteration copy not audited: %v", actions)
+			if slices.Contains(actions, "forge.issue.iteration") {
+				t.Errorf("start work wrote an iteration: %v", actions)
 			}
 			var started bool
 			for _, ev := range h.drain() {
@@ -836,7 +831,7 @@ func TestStartPlacesTheChildUnderTheTrackerInTheHierarchy(t *testing.T) {
 
 // conventions.child_type = "issue" keeps the older shape: an issue, linked
 // relates_to, then a hierarchy parent attempt that GitLab refuses for an issue
-// under an issue.
+// under an issue, tried again on the next start.
 func TestStartChildTypeIssueCreatesALinkedIssue(t *testing.T) {
 	h := newHarness(t, fake.Free)
 	h.m.Conventions.ChildType = "issue"
@@ -862,22 +857,17 @@ func TestStartChildTypeIssueCreatesALinkedIssue(t *testing.T) {
 		t.Errorf("no note about the refused parent: %v", res.Notes)
 	}
 	before := h.mutations()
-	_, res2, err := h.start(4, draftApi())
-	if err != nil {
+	if _, _, err := h.start(4, draftApi()); err != nil {
 		t.Fatal(err)
 	}
-	if h.mutations() != before {
-		t.Errorf("the second start asked again (%d mutations)", h.mutations()-before)
-	}
-	if !slices.ContainsFunc(res2.Notes, func(n string) bool { return strings.Contains(n, "refused earlier") }) {
-		t.Errorf("the remembered refusal is not mentioned: %v", res2.Notes)
+	if h.mutations() != before+1 {
+		t.Errorf("the second start made %d parent attempts, want 1", h.mutations()-before)
 	}
 }
 
-// A task the forge refuses to place is linked relates_to instead, and a
-// refusal remembered for tasks does not stop issues from being tried (and the
-// reverse).
-func TestStartLinksATaskTheHierarchyRefusesAndKeysRefusalsByType(t *testing.T) {
+// A task the forge refuses to place is linked relates_to instead, and the
+// notes say both.
+func TestStartLinksATaskTheHierarchyRefuses(t *testing.T) {
 	h := newHarness(t, fake.Free, fake.WithRefusedParents())
 	_, res, err := h.start(3, draftApi())
 	if err != nil {
@@ -897,19 +887,12 @@ func TestStartLinksATaskTheHierarchyRefusesAndKeysRefusalsByType(t *testing.T) {
 	if !slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "linked relates_to") }) {
 		t.Errorf("no note that the link was written instead: %v", res.Notes)
 	}
-	before := h.mutations()
-	h.m.Conventions.ChildType = "issue"
-	if _, _, err := h.start(4, draftApi()); err != nil {
-		t.Fatal(err)
-	}
-	if h.mutations() == before {
-		t.Error("a remembered refusal for tasks suppressed the parent attempt for an issue")
-	}
 }
 
-// GitLab nests only some pairs of types: a refusal is a note, the link and
-// Parent: line stand, and the next start does not ask again.
-func TestStartKeepsTheLinkWhenTheHierarchyRefusesAndDoesNotAskAgain(t *testing.T) {
+// GitLab nests only some pairs of types, decided per pair of work items: a
+// refusal is a note for that start, the link and Parent: line stand, and the
+// next start (another tracker issue, maybe another type) still tries.
+func TestStartKeepsTheLinkWhenTheHierarchyRefusesAndTriesAgainNextTime(t *testing.T) {
 	h := newHarness(t, fake.Free, fake.WithRefusedParents())
 	_, res, err := h.start(3, draftApi())
 	if err != nil {
@@ -926,25 +909,42 @@ func TestStartKeepsTheLinkWhenTheHierarchyRefusesAndDoesNotAskAgain(t *testing.T
 	if !slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "hierarchy") && strings.Contains(n, "does not allow") }) {
 		t.Errorf("no warning about the refused hierarchy: %v", res.Notes)
 	}
-	if h.mutations() != 1 {
-		t.Fatalf("%d mutations, want the one refused attempt", h.mutations())
-	}
 
+	// The next tracker issue nests: it is placed, and nothing says otherwise.
+	h.srv.RefuseParents(false)
 	_, res2, err := h.start(4, draftApi())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.mutations() != 1 {
-		t.Errorf("the second start asked again (%d mutations)", h.mutations())
+	child := *target(t, res2, "api").Child
+	if got, ok := h.srv.Parent(child); !ok || got != issueRef(tracker, 4) {
+		t.Errorf("parent of %s = %v (%v), want %s", child, got, ok, issueRef(tracker, 4))
 	}
-	if !slices.ContainsFunc(res2.Notes, func(n string) bool { return strings.Contains(n, "refused earlier") }) {
-		t.Errorf("the remembered refusal is not mentioned: %v", res2.Notes)
+	if slices.ContainsFunc(res2.Notes, func(n string) bool { return strings.Contains(n, "not placed") }) {
+		t.Errorf("a placed child is reported as not placed: %v", res2.Notes)
+	}
+}
+
+// A note never says "not placed" about a child that is under the tracker
+// issue: an error answer is checked against the hierarchy first.
+func TestStartReadsTheHierarchyBackBeforeReportingAParentError(t *testing.T) {
+	h := newHarness(t, fake.Free, fake.WithParentErrorAfterPlacing("Something went wrong"))
+	_, res, err := h.start(3, draftApi())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := *target(t, res, "api").Child
+	if got, ok := h.srv.Parent(child); !ok || got != issueRef(tracker, 3) {
+		t.Fatalf("parent of %s = %v (%v)", child, got, ok)
+	}
+	if slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "not placed") }) {
+		t.Errorf("a placed child is reported as not placed: %v", res.Notes)
 	}
 }
 
 // An error that is not about the types (permission, a locked issue) is a note
-// for this start only: the next one asks again.
-func TestStartDoesNotRememberAParentErrorThatIsNotATypeRefusal(t *testing.T) {
+// on each start, and each start tries once.
+func TestStartNotesAParentErrorOnEveryStart(t *testing.T) {
 	h := newHarness(t, fake.Free, fake.WithParentError("You do not have permission to update this work item"))
 	for i, iid := range []int{3, 4} {
 		_, res, err := h.start(iid, draftApi())
@@ -955,9 +955,6 @@ func TestStartDoesNotRememberAParentErrorThatIsNotATypeRefusal(t *testing.T) {
 			return strings.Contains(n, "not placed under") && strings.Contains(n, "permission")
 		}) {
 			t.Errorf("start %d: no note about the parent: %v", i+1, res.Notes)
-		}
-		if slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "refused earlier") }) {
-			t.Errorf("start %d: an ordinary error was remembered as a refusal: %v", i+1, res.Notes)
 		}
 	}
 	if h.mutations() != 2 {

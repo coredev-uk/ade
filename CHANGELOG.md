@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0](https://github.com/coredev-uk/ade/compare/v0.4.0...v0.5.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **startwork:** a child issue made by ade start or ade issue child no longer gets the tracker issue's type label, milestone, weight or iteration; only its assignees. There is no setting to restore the copy: set those on the child by hand (or with ade issue weight / ade issue move --with-children) where a team still wants them.
+* **workspace:** the workspace tab no longer has an editor pane or the item's overview pane. Run `ade ws edit` in the tab's shell to open your editor, and use the dashboard's home tab (or `ade item <ref> --watch` in a pane) for the overview.
+
+### Features
+
+* **cleanup:** ade gc and ade cleanup stop a worktree's services and close its tabs before removing it ([#57](https://github.com/coredev-uk/ade/issues/57)) ([3fbfd6e](https://github.com/coredev-uk/ade/commit/3fbfd6e21202a5db02c59e5a1135eaffb325f5ac))
+* **project:** ade project remove stops the project's services and closes its tabs before deleting it ([#58](https://github.com/coredev-uk/ade/issues/58)) ([ad914f1](https://github.com/coredev-uk/ade/commit/ad914f1e28df1d0c7866a8965b62dcf14fbb5b72))
+* **startwork:** conventions.mr.template_project offers a team templates repo's MR templates to every repo ([#61](https://github.com/coredev-uk/ade/issues/61)) ([dba66af](https://github.com/coredev-uk/ade/commit/dba66af47a9c4477aba5fc7bf1e9fa748e825f14))
+* **startwork:** the child issue start work creates is only assigned, not labelled, milestoned, weighted or put in an iteration ([#62](https://github.com/coredev-uk/ade/issues/62)) ([16b4138](https://github.com/coredev-uk/ade/commit/16b41389cfbacaaeb5164d075fe3cf459ea79a33))
+* **startwork:** the MR start work and ade mr from-branch open is assigned to you ([#64](https://github.com/coredev-uk/ade/issues/64)) ([98a2a7d](https://github.com/coredev-uk/ade/commit/98a2a7d688e99c2e175c9003cd924410b3242661))
+* **workspace:** a shell and lazygit replace the editor and overview panes, and ade ws close ends a workspace ([#52](https://github.com/coredev-uk/ade/issues/52)) ([3d92514](https://github.com/coredev-uk/ade/commit/3d925149e19b38ea9a7ef30c18bb35decec9ea36))
+* **workspace:** w reopens an open workspace tab, W adds omp to the normal stack, host.shell picks the workspace shell ([#63](https://github.com/coredev-uk/ade/issues/63)) ([bdc4285](https://github.com/coredev-uk/ade/commit/bdc4285bb75bbfba2af4b292c46c69f18b975150))
+
+
+### Fixes
+
+* **startwork:** a child placed under the tracker issue is no longer reported as "refused earlier" ([#65](https://github.com/coredev-uk/ade/issues/65)) ([5487835](https://github.com/coredev-uk/ade/commit/54878354787c9d60fe5377d9b6285ef6ac164f9d))
+* **startwork:** a nested reviewer_group requests its own members, not the whole parent organisation ([#60](https://github.com/coredev-uk/ade/issues/60)) ([320f5d4](https://github.com/coredev-uk/ade/commit/320f5d457df2810e0c43e3787a49d1a9d8c2d9bd))
+* **workspace:** a service that dies while ADE checks it no longer reads as running ([#59](https://github.com/coredev-uk/ade/issues/59)) ([5d0b94e](https://github.com/coredev-uk/ade/commit/5d0b94e93fe9f0801c4cc0d10123f3f6979703e5))
+* **workspace:** ade ws close keeps the record of tabs it could not close ([#54](https://github.com/coredev-uk/ade/issues/54)) ([a1e95d6](https://github.com/coredev-uk/ade/commit/a1e95d688919fd6843dacd928b8bf405dd1dd106))
+* **workspace:** opening a workspace replaces a home tab whose dashboard has exited ([#56](https://github.com/coredev-uk/ade/issues/56)) ([2572546](https://github.com/coredev-uk/ade/commit/25725462adcc218b21824cb4cf18e9c668f2259e))
+
 ## [0.4.0](https://github.com/coredev-uk/ade/compare/v0.3.0...v0.4.0) (2026-11-23)
 
 

@@ -75,8 +75,8 @@ func newStartCmd() *cobra.Command {
 		Use:   "start <tracker-ref>",
 		Short: "Start work on a tracker issue: child, branch, draft MR, worktree",
 		Long: "Starts work on a tracker issue (PLAN 6.3). The app labels route it to repos; in each repo\n" +
-			"ade creates a child in the code repo (a task on GitLab, a sub-issue on GitHub; copying type,\n" +
-			"assignee, milestone/iteration) and places it under the tracker issue (conventions.child_type\n" +
+			"ade creates a child in the code repo (a task on GitLab, a sub-issue on GitHub; assigned,\n" +
+			"nothing else copied) and places it under the tracker issue (conventions.child_type\n" +
 			"= \"issue\" makes a linked issue on GitLab instead), moves the tracker's workflow label,\n" +
 			"creates the branch and a draft MR from the repo's template, then adds the worktree and\n" +
 			"opens the workspace.\n\n" +

@@ -2,8 +2,8 @@
 # that hash, and a dependency bump (Renovate's, Dependabot's, `go get`) changes go.sum but
 # not the hash, so `nix build` and `nix flake check` then fail with a hash mismatch. This
 # builds the Go modules (`.#default.goModules`) whenever a pull request touches go.mod,
-# go.sum or the flake, and on every push to main. On a mismatch in a pull request from this
-# repository it commits the hash Nix reported to the branch as bot-cecil; the push is made
+# go.sum or the flake, and on every push to main. On a mismatch in a pull request bot-cecil
+# opened (Renovate's) it commits the hash Nix reported to the branch as bot-cecil; the push is made
 # with the App's token, so the checks run again on it (GITHUB_TOKEN pushes start no workflow).
 #
 # Two jobs, so the branch's code never runs next to a secret:
@@ -11,13 +11,14 @@
 #          and hands the hash Nix got over as an output;
 #   fix    has bot-cecil's token, runs no repository code, and writes only a hash of the
 #          expected shape into the vendorHash line.
-# A fork's pull request only gets the failing check, with the hash to use in its error.
+# Any other pull request only gets the failing check, with the hash to use in its error.
 #
-# Maintainer setup: the `nix-vendor-hash` environment, with required reviewers. bot-cecil's token
-# comes from octo-sts (octo-sts.hera.ac, which holds the App's key) under
+# bot-cecil's token comes from octo-sts (octo-sts.hera.ac, which holds the App's key) under
 # .github/chainguard/nix-vendor-hash.sts.yaml, with Contents write on this repository. A pull
-# request's ref can't satisfy a branch policy, so the fix job waits for a reviewer's approval
-# instead; no copy of the key exists in this repository for a branch's workflow to read.
+# request runs the branch's copy of this workflow, so the trust policy only answers runs whose
+# actor is bot-cecil itself: a branch someone else pushed could rewrite the fix job, but its run
+# gets no token. No copy of the key exists in this repository for a branch's workflow to read.
+# The `nix-vendor-hash` environment has no reviewers; the token's subject names it.
 name: Nix vendorHash
 
 on:
@@ -93,13 +94,17 @@ jobs:
   fix:
     name: Commit the vendorHash to the pull request
     needs: check
+    # Renovate's pull requests only: for anyone else's run the trust policy refuses the token
+    # (its actor claim), so the job isn't started. The pull request's author, not github.actor,
+    # which is only the last pusher.
     if: >-
       ${{ always() && needs.check.result == 'failure' && needs.check.outputs.hash != ''
       && github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository }}
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login == 'bot-cecil[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: nix-vendor-hash # required reviewers: the App's key is not for a branch's run alone
+    environment: nix-vendor-hash # the trust policy's subject; bot-cecil's runs only (its actor claim)
     permissions:
       id-token: write # the OIDC token octo-sts exchanges for bot-cecil's
     steps:

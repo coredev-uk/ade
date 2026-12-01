@@ -248,7 +248,6 @@ const (
 	StepChild     StepKind = "child"
 	StepWorkflow  StepKind = "workflow"
 	StepLink      StepKind = "link"
-	StepIteration StepKind = "iteration"
 	StepBranch    StepKind = "branch"
 	StepMR        StepKind = "mr"
 	StepWorktree  StepKind = "worktree"
@@ -273,19 +272,16 @@ type Step struct {
 	Write bool `json:"write,omitempty"`
 }
 
-// ChildSpec is the child issue Execute creates when none exists.
+// ChildSpec is the child issue Execute creates when none exists: a title, a
+// body naming its parent, and assignees. Labels, milestone, weight and
+// iteration stay on the tracker issue; the child does not copy them.
 type ChildSpec struct {
-	Title       string   `json:"title"`
-	Body        string   `json:"body"`
-	Labels      []string `json:"labels,omitempty"`
-	AssigneeIDs []int64  `json:"assignee_ids,omitempty"`
-	MilestoneID int64    `json:"milestone_id,omitempty"`
-	Weight      *int     `json:"weight,omitempty"`
+	Title       string  `json:"title"`
+	Body        string  `json:"body"`
+	AssigneeIDs []int64 `json:"assignee_ids,omitempty"`
 	// Task makes the child a task (the forge nests it under the tracker issue)
 	// rather than an issue.
 	Task bool `json:"task,omitempty"`
-	// Iteration is copied with issueSetIteration after the create (Premium).
-	Iteration *forge.Iteration `json:"iteration,omitempty"`
 }
 
 // MRSpec describes the MR of one target.
@@ -303,10 +299,13 @@ type MRSpec struct {
 	ReviewerGroup   string       `json:"reviewer_group,omitempty"`
 	ReviewerUsers   []forge.User `json:"reviewer_users,omitempty"`
 	ReviewerMembers int          `json:"reviewer_members,omitempty"`
-	closes          string       // conventions.mr.closes
-	mention         string       // conventions.mr.mention
-	templateBody    string
-	override        string
+	// Assignee is who the MR is assigned to on create: you, the user who
+	// starts the work. Nil when your account is unknown.
+	Assignee     *forge.User `json:"assignee,omitempty"`
+	closes       string      // conventions.mr.closes
+	mention      string      // conventions.mr.mention
+	templateBody string
+	override     string
 }
 
 // reviewText is the confirm-screen tail of the MR step: who the MR asks for
@@ -600,6 +599,10 @@ func planTarget(in PlanInput, t Target) TargetPlan {
 		closes: conv.Closes, mention: conv.Mention, templateBody: f.TemplateBody, override: ch.MRBody,
 		Stripped: ch.StripActions,
 	}
+	if in.Me.ID != 0 {
+		me := in.Me
+		tp.MR.Assignee = &me
+	}
 	if f.TemplateBody != "" {
 		tp.MR.Actions = ParseQuickActions(f.TemplateBody)
 	}
@@ -631,18 +634,12 @@ func childSpec(in PlanInput, t Target) ChildSpec {
 		title = tr.Title
 	}
 	task := in.Found[t.Name].childTask()
-	spec := ChildSpec{Title: title, Body: childBody(in.ChildBody, vars, task), Task: task, Iteration: tr.Iteration, Weight: tr.Weight}
-	if l := facetLabel(m.Labels.Type.Pattern, item.Type); l != "" {
-		spec.Labels = []string{l}
-	}
+	spec := ChildSpec{Title: title, Body: childBody(in.ChildBody, vars, task), Task: task}
 	for _, a := range tr.Assignees {
 		spec.AssigneeIDs = append(spec.AssigneeIDs, a.ID)
 	}
 	if len(spec.AssigneeIDs) == 0 && in.Me.ID != 0 {
 		spec.AssigneeIDs = []int64{in.Me.ID} // whoever starts the work owns it
-	}
-	if tr.Milestone != nil {
-		spec.MilestoneID = tr.Milestone.ID
 	}
 	return spec
 }
@@ -829,13 +826,6 @@ func childSteps(in PlanInput, tp TargetPlan) []Step {
 		}
 		steps = append(steps, Step{Kind: StepLink, Repo: repo, Done: f.Child != nil && f.Linked, Write: true, Text: text})
 	}
-	if tp.Child.Iteration != nil {
-		done := f.Child != nil && f.Child.Iteration != nil && f.Child.Iteration.ID == tp.Child.Iteration.ID
-		steps = append(steps, Step{
-			Kind: StepIteration, Repo: repo, Done: done, Write: true,
-			Text: "copy iteration " + iterationName(*tp.Child.Iteration) + " to the child",
-		})
-	}
 	return steps
 }
 
@@ -894,6 +884,9 @@ func mrStep(tp TargetPlan) Step {
 	if tp.MR.Template != "" {
 		text += " from template " + tp.MR.Template
 	}
+	if tp.MR.Assignee != nil {
+		text += ", assigned to you"
+	}
 	text += tp.MR.reviewText()
 	return Step{Kind: StepMR, Repo: tp.Target.Name, Write: true, Text: text}
 }
@@ -932,13 +925,6 @@ func installStep(in PlanInput, tp TargetPlan) (Step, bool) {
 		return Step{Kind: StepInstall, Repo: repo, Done: true, Text: "install hooks of " + repo + " up to date"}, true
 	}
 	return Step{Kind: StepInstall, Repo: repo, Text: "run install hooks in " + repo + ": " + strings.Join(cmds, "; ")}, true
-}
-
-func iterationName(it forge.Iteration) string {
-	if it.Title != "" {
-		return it.Title
-	}
-	return it.Start.Format("2 Jan") + "–" + it.Due.Format("2 Jan")
 }
 
 // contains reports whether list has want; an empty list means the default

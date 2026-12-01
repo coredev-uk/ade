@@ -217,7 +217,8 @@ var schemaDocs = map[string]string{
 	"config:host.mode":                            "Where workspaces open: zellij tabs, VS Code, or plain terminal supervision (auto detects).",
 	"config:host.editor":                          "auto: code inside a VS Code terminal, else $VISUAL, else $EDITOR, else the first of nvim, vim, vi, nano on PATH. ade-nvim opens the Nix-wrapped Neovim; $EDITOR uses the environment.",
 	"config:host.glyphs":                          "Glyph set of the dashboard.",
-	"config:host.layout":                          "Default tab layout: code (a shell in the dev shell, stacked with lazygit), agent (omp with the ADE implement skill) or manual (the same tab as code). Overrides the manifest workspace's layout; empty keeps it.",
+	"config:host.layout":                          "Default tab layout: code (a shell in the dev shell, stacked with lazygit), agent (the same stack plus omp with the ADE implement skill, in front) or manual (the same tab as code). Overrides the manifest workspace's layout; empty keeps it.",
+	"config:host.shell":                           "Shell of the workspace tab's shell pane and of new panes in the ADE zellij session: a path or a name on PATH (zsh). Empty: $SHELL, unless that is a Nix dev shell's bash, then the login shell from /etc/passwd.",
 	"config:ai.mode":                              "off disables every AI call; ask confirms over the budget threshold; auto runs within caps.",
 	"config:ai.profile":                           "Key of the active profile in ai.profiles.",
 	"config:ai.profiles":                          "Places AI calls can go: a driver plus the models its roles use.",
@@ -288,7 +289,8 @@ var schemaDocs = map[string]string{
 	"manifest:workspaces.*.services":              "background (default) starts the run group's services in a tab of their own, after the install hooks, when the workspace first opens; manual keeps them in the workspace tab's strip, each waiting for Enter.",
 
 	// Its own alignment block: the longer key would realign the whole table.
-	"manifest:conventions.mr.reviewer_group": "Group whose members start work asks to review the MR: a GitLab group path (acme/reviewers) or, on GitHub, org/team-slug of the repository's owner. Empty requests nobody.",
+	"manifest:conventions.mr.reviewer_group":   "Group whose members start work asks to review the MR: a GitLab group path (acme/reviewers) or, on GitHub, org/team-slug of the repository's owner. Empty requests nobody.",
+	"manifest:conventions.mr.template_project": "Project whose MR templates (.gitlab/merge_request_templates/*.md, or GitHub's pull request template files) every repo can use, read from its default branch, e.g. acme/templates. A repo's own template of the same name wins.",
 }
 
 // schemaHasKey reports whether the schema of the kind in key ("config:a.b.*")

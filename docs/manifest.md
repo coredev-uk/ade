@@ -173,7 +173,7 @@ child_body  = "templates/child.md"       # relative to the manifest
 link        = ["relates_to", "description"]
 child_issue = "auto"                      # auto | always | never
 child_type  = "task"                      # task | issue; GitLab only (GitHub uses sub-issues)
-mr          = { create = "ask", template = "Default", draft = true, closes = "child", mention = "parent", reviewer_group = "acme/reviewers", squash = true, remove_source_branch = true }
+mr          = { create = "ask", template = "Default", template_project = "acme/templates", draft = true, closes = "child", mention = "parent", reviewer_group = "acme/reviewers", squash = true, remove_source_branch = true }
 ```
 
 - `child_issue`: `auto` creates a child in the code repo when the tracker is a different project, and none
@@ -188,12 +188,12 @@ mr          = { create = "ask", template = "Default", draft = true, closes = "ch
     a task under an issue across projects, and refuses a parent that is already linked to the child, so ADE
     writes no `relates_to` link for a task it places: the hierarchy replaces it. If the parent write is
     refused or fails, ADE links the task `relates_to` the tracker issue instead and says so in a note; the
-    `Parent:` line stays either way. A refusal of the pair of types is remembered for a week per pair of
-    projects and child type, so later starts do not ask again. Any other error (a permission problem, say)
-    is a note for that start only and is not remembered.
+    `Parent:` line stays either way. Every start tries again, since GitLab decides by the two work items'
+    types and another tracker issue may nest. Before warning, ADE reads the hierarchy back, so a child that
+    is under the tracker issue is never reported as not placed.
   - With `child_type = "issue"` the child is a plain issue, linked `relates_to` the tracker issue and carrying
     the `Parent:` line; ADE still tries the hierarchy, which GitLab refuses for an issue under an issue (a
-    note, remembered for a week).
+    note, tried again on every start).
   - To decide which tracker issue a code-repo issue belongs to, ADE asks in this order: the hierarchy parent
     (GraphQL, skipped silently where the instance or forge has none), the `Parent:` line, then a `relates_to`
     link from the child to a tracker issue. The hierarchy is read for every code-repo issue ADE lists, so a
@@ -209,10 +209,19 @@ mr          = { create = "ask", template = "Default", draft = true, closes = "ch
   `.gitlab/merge_request_templates/<name>.md`, GitHub `.github/pull_request_template.md`). ADE shows the
   rendered body, and lists any quick actions in it (`/assign`, `/label`, ...) so they can be kept or stripped
   before anything is sent.
+- `mr.template_project`: a project that holds the team's MR templates, so each repo does not need its own copy
+  (`acme/templates`, the full path with its group). ADE reads its MR template directory (as above:
+  `.gitlab/merge_request_templates/*.md` on GitLab) from its default branch and offers those templates to every
+  repo, alongside the repo's own. A repo's own template of the same name wins. `mr.template` and `--template`
+  pick from both. A template project that cannot be read (missing, not visible to your token) is a warning and
+  only the repo's own templates are offered. This works on every tier; ADE does not read GitLab's group-level
+  "Templates" setting (Premium), so name the same project here.
 - `mr.reviewer_group`: the group whose members review the MR, so it does not depend on each repo's template
   carrying `/assign_reviewer @group`. On GitLab it is a group path (`acme/reviewers`, subgroups allowed, no
-  leading `@`); ADE reads the group's active members (inherited ones included; blocked users, pending invitations
-  and bots are left out), drops you, and creates the MR with them as reviewers. GitLab Free keeps one reviewer
+  leading `@`); ADE reads the group's active direct members and the direct members of groups invited into it
+  (members inherited from parent groups are not counted, so `dev/team/approvers` never means everyone in `dev`;
+  an invited group your token cannot see is skipped; blocked users, pending invitations and bots are left out),
+  drops you, and creates the MR with them as reviewers. GitLab Free keeps one reviewer
   per MR, Premium takes several; ADE does not probe the tier, so on Free GitLab decides which one stays. On
   GitHub it is `org/team-slug`, the org must be the repository's owner, and ADE requests the team after the
   pull request is created (ADE does not read team members there, so the confirm screen names the team

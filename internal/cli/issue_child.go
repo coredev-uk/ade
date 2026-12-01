@@ -20,8 +20,8 @@ func newIssueChildCmd() *cobra.Command {
 		Use:   "child <tracker-ref> [--repo <repo>]",
 		Short: "Create the child of a tracker issue in a code repo, without starting work",
 		Long: "Does what the first steps of `ade start` do and nothing else: creates the child in the repo\n" +
-			"(a task on GitLab, a sub-issue on GitHub; copying type, assignee, milestone and iteration\n" +
-			"from the tracker issue) and places it under the tracker issue in the forge's hierarchy. A\n" +
+			"(a task on GitLab, a sub-issue on GitHub; assigned to the tracker issue's assignees, else\n" +
+			"to you) and places it under the tracker issue in the forge's hierarchy. A\n" +
 			"child the forge will not nest, or a conventions.child_type = \"issue\" child, is linked\n" +
 			"relates_to the tracker issue instead. No branch, MR, worktree, workflow label move or\n" +
 			"workspace. It is idempotent: an existing child is found and reused. The default repos are\n" +

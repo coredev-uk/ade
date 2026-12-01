@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/coredev-uk/ade/internal/audit"
 	"github.com/coredev-uk/ade/internal/commitprefix"
@@ -17,7 +16,6 @@ import (
 	"github.com/coredev-uk/ade/internal/events"
 	"github.com/coredev-uk/ade/internal/forge"
 	"github.com/coredev-uk/ade/internal/git"
-	"github.com/coredev-uk/ade/internal/store"
 	"github.com/coredev-uk/ade/internal/workspace"
 )
 
@@ -259,8 +257,6 @@ func (e *Env) run(ctx context.Context, p Plan, m *config.Manifest, rt *runtime, 
 		err = e.moveWorkflow(ctx, p, sr)
 	case StepLink:
 		err = e.link(ctx, p, rt, res)
-	case StepIteration:
-		err = e.copyIteration(ctx, p, rt, sr, res)
 	case StepBranch:
 		err = e.createBranch(ctx, p, m, rt, sr)
 	case StepMR:
@@ -285,18 +281,14 @@ func (e *Env) run(ctx context.Context, p Plan, m *config.Manifest, rt *runtime, 
 
 func (e *Env) createChild(ctx context.Context, p Plan, rt *runtime, sr *StepResult) error {
 	spec := rt.tp.Child
-	d := forge.IssueDraft{
-		Title: spec.Title, Description: spec.Body, Labels: spec.Labels, AssigneeIDs: spec.AssigneeIDs,
-		MilestoneID: spec.MilestoneID, Weight: spec.Weight, Task: spec.Task,
-	}
+	d := forge.IssueDraft{Title: spec.Title, Description: spec.Body, AssigneeIDs: spec.AssigneeIDs, Task: spec.Task}
 	is, err := e.Forge.CreateIssue(ctx, rt.tp.Target.Project, d)
 	kind := "issue"
 	if spec.Task {
 		kind = "task"
 	}
 	e.audit(p, "forge.issue.create", rt.tp.Target.Project, map[string]any{
-		"title": spec.Title, "labels": spec.Labels, "assignees": spec.AssigneeIDs, "milestone": spec.MilestoneID,
-		"parent": p.Item.String(), "iid": is.Ref.IID, "type": kind,
+		"title": spec.Title, "assignees": spec.AssigneeIDs, "parent": p.Item.String(), "iid": is.Ref.IID, "type": kind,
 	}, is.WebURL, err)
 	if err != nil {
 		return err
@@ -351,59 +343,40 @@ func (e *Env) link(ctx context.Context, p Plan, rt *runtime, res *Result) error 
 	return nil
 }
 
-// parentRefusedTTL is how long a forge's refusal to nest one project's issues
-// under another's is remembered: types do not change between starts, and a
-// retry on every start would only repeat the refusal.
-const parentRefusedTTL = 7 * 24 * time.Hour
-
-// ParentRefusedKey is the kv key of a remembered refusal to place a child of
-// childType ("task" or "issue") in childProject under issues of trackerProject.
-func ParentRefusedKey(forgeName, trackerProject, childProject, childType string) string {
-	return "startwork:parent-refused:" + forgeName + ":" + trackerProject + ":" + childProject + ":" + childType
-}
-
 // setParent also places the child under the tracker issue in the forge's
 // hierarchy, where it has one, and reports whether it did. For an issue it is
 // best effort: the relates_to link and the Parent: line already tie the two
 // together, so a refusal (the forge only nests some pairs of types, such as an
 // issue under an epic) or an unreachable hierarchy is a note, not a failed
 // step. For a task the caller writes the relates_to link when the task was not
-// placed. A refusal of the pair of types is remembered (a success forgets it).
+// placed. It is tried on every start: GitLab decides by each pair's work item
+// types, not by project, so one refusal says nothing about the next tracker
+// issue. Before an error becomes a note the hierarchy is read back, so a child
+// that is under the tracker issue after all is never reported as not placed.
 func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, task bool, res *Result) bool {
 	stands := "the relates_to link and Parent: line stand"
-	childType := "issue"
 	if task {
 		stands = "the Parent: line stands"
-		childType = "task"
 	}
 	pr, ok := e.Forge.(forge.Parenter)
 	if !ok {
 		return false
 	}
-	st, serr := e.App.Cache()
-	key := ParentRefusedKey(p.in.Manifest.Forge, p.Item.Project, child.Project, childType)
-	now := time.Now()
-	if serr == nil {
-		if refused, ok := store.Peek[bool](st, key, parentRefusedTTL, now); ok && refused {
-			res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: refused earlier (%s)", child, p.Item, stands))
-			return false
-		}
-	}
 	err := pr.SetParent(ctx, child, p.Item)
 	if errors.Is(err, forge.ErrUnavailable) {
 		return false // an instance without a hierarchy has nothing to warn about
 	}
-	e.audit(p, "forge.issue.parent", child.String(), map[string]any{"parent": p.Item.String()}, "", err)
-	switch {
-	case err == nil:
-		if serr == nil {
-			store.Put(st, key, now, false) // a pair that nests after all is not refused
+	placed := err == nil
+	if !placed {
+		if parents, perr := pr.Parents(ctx, []forge.Ref{child}); perr == nil && sameIssue(parents[child], p.Item) {
+			placed = true
 		}
+	}
+	e.audit(p, "forge.issue.parent", child.String(), map[string]any{"parent": p.Item.String(), "placed": placed}, "", err)
+	switch {
+	case placed:
 		return true
 	case errors.Is(err, forge.ErrParentRefused):
-		if serr == nil {
-			store.Put(st, key, now, true)
-		}
 		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: the forge does not allow that pair of types (%s)", child, p.Item, stands))
 	default:
 		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: %v (%s)", child, p.Item, err, stands))
@@ -411,21 +384,9 @@ func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, task bool,
 	return false
 }
 
-func (e *Env) copyIteration(ctx context.Context, p Plan, rt *runtime, sr *StepResult, res *Result) error {
-	it := rt.tp.Child.Iteration
-	if rt.child.IsZero() || it == nil {
-		return errors.New("no child issue to set the iteration on")
-	}
-	err := e.Forge.SetIteration(ctx, rt.child, it.ID)
-	e.audit(p, "forge.issue.iteration", rt.child.String(), map[string]any{"iteration": it.ID}, "", err)
-	if errors.Is(err, forge.ErrUnavailable) {
-		sr.Outcome = OutcomeSkipped
-		sr.Error = "iterations are not available on this forge"
-		res.Notes = append(res.Notes, "iteration not copied to "+rt.child.String()+": not available on this forge")
-		return nil
-	}
-	return err
-}
+// sameIssue compares two issue refs by project and iid, whatever kind each
+// was read with.
+func sameIssue(a, b forge.Ref) bool { return a.IID == b.IID && strings.EqualFold(a.Project, b.Project) }
 
 func (e *Env) createBranch(ctx context.Context, p Plan, m *config.Manifest, rt *runtime, sr *StepResult) error {
 	if rt.branch == "" || strings.Contains(rt.branch, ChildIIDPlaceholder) {
@@ -466,6 +427,11 @@ func (e *Env) createMR(ctx context.Context, p Plan, m *config.Manifest, rt *runt
 		CommitPrefix: commitprefix.ForBranch(m, p.Item.IID, rt.child.IID, rt.branch),
 	}
 	spec := rt.tp.MR
+	var assignees []string
+	if spec.Assignee != nil {
+		d.Assignees = []forge.User{*spec.Assignee}
+		assignees = []string{spec.Assignee.Username}
+	}
 	reviewers := make([]string, len(spec.ReviewerUsers))
 	for i, u := range spec.ReviewerUsers {
 		d.ReviewerIDs = append(d.ReviewerIDs, u.ID)
@@ -489,6 +455,9 @@ func (e *Env) createMR(ctx context.Context, p Plan, m *config.Manifest, rt *runt
 	params := map[string]any{
 		"source": d.Source, "target": d.Target, "draft": d.Draft, "template": rt.tp.MR.Template,
 		"stripped": rt.tp.MR.Stripped, "quick_actions": len(rt.tp.MR.Actions), "outcome": sr.Outcome,
+	}
+	if len(assignees) > 0 && sr.Outcome != OutcomeExists {
+		params["assignees"] = assignees
 	}
 	if spec.ReviewerGroup != "" && sr.Outcome != OutcomeExists {
 		params["reviewer_group"], params["reviewers"] = spec.ReviewerGroup, reviewers
