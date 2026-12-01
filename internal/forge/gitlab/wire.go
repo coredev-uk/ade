@@ -124,6 +124,7 @@ type wireIssue struct {
 	Iteration   *wireIteration `json:"iteration"`
 	Weight      *int           `json:"weight"`
 	UserNotes   *int           `json:"user_notes_count"`
+	IssueType   string         `json:"issue_type"`
 	Tasks       struct {
 		Count     int `json:"count"`
 		Completed int `json:"completed_count"`
@@ -161,6 +162,7 @@ func (w wireIssue) issue(project string, now time.Time) forge.Issue {
 		Assignees:   users(w.Assignees),
 		Weight:      w.Weight,
 		Comments:    w.UserNotes,
+		Task:        w.IssueType == "task",
 		Tasks:       forge.TaskCount{Done: w.Tasks.Completed, Total: w.Tasks.Count},
 		CreatedAt:   w.CreatedAt,
 		UpdatedAt:   w.UpdatedAt,

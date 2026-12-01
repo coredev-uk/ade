@@ -637,6 +637,9 @@ func (v *manifestValidator) checkConventions() {
 	if s := m.Conventions.ChildIssue; !oneOf(s, "", "auto", "always", "never") {
 		v.errorf("conventions.child_issue", "unknown value %q: want auto, always or never", s)
 	}
+	if s := m.Conventions.ChildType; !oneOf(s, "", "task", "issue") {
+		v.errorf("conventions.child_type", "unknown value %q: want task or issue", s)
+	}
 	if err := commitmsg.Validate(m.Conventions.CommitPrefix); err != nil {
 		v.errorf("conventions.commit_prefix", "%v", err)
 	}

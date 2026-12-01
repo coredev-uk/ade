@@ -2,6 +2,7 @@ package weight
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -109,13 +110,21 @@ func resolveWith(ctx context.Context, f startwork.Forge, m *config.Manifest, ref
 		is                    forge.Issue
 		caps                  forge.Caps
 		links                 []forge.Link
+		hier                  []forge.Ref
 		isErr, capErr, lnkErr error
+		hierErr               error
 		wg                    sync.WaitGroup
 	)
-	wg.Add(3)
+	wg.Add(4)
 	go func() { defer wg.Done(); is, isErr = f.Issue(ctx, ref) }()
 	go func() { defer wg.Done(); caps, capErr = capsOf(ctx, forge.Group(ref.Project), ref.Project) }()
 	go func() { defer wg.Done(); links, lnkErr = f.Links(ctx, ref) }()
+	go func() {
+		defer wg.Done()
+		if pr, ok := f.(forge.Parenter); ok {
+			hier, hierErr = pr.Children(ctx, ref)
+		}
+	}()
 	wg.Wait()
 	if isErr != nil {
 		return nil, fmt.Errorf("%s: %w", ref, isErr)
@@ -126,12 +135,21 @@ func resolveWith(ctx context.Context, f startwork.Forge, m *config.Manifest, ref
 	if lnkErr != nil {
 		return nil, fmt.Errorf("links of %s: %w", ref, lnkErr)
 	}
+	if hierErr != nil && !errors.Is(hierErr, forge.ErrUnavailable) {
+		return nil, fmt.Errorf("children of %s: %w", ref, hierErr)
+	}
 	t := &Target{Project: m.Name, Manifest: m, Forge: f, Issue: is, Caps: caps}
 
 	var kids []forge.Link
 	for _, l := range links {
 		if domain.IsChildLink(l) && l.Ref != ref && !slices.ContainsFunc(kids, func(k forge.Link) bool { return k.Ref == l.Ref }) {
 			kids = append(kids, l)
+		}
+	}
+	// A task placed under the issue has no link: the hierarchy is its tie.
+	for _, k := range hier {
+		if k != ref && !slices.ContainsFunc(kids, func(l forge.Link) bool { return l.Ref == k }) {
+			kids = append(kids, forge.Link{Ref: k, Type: "sub_issue"})
 		}
 	}
 	type kidRead struct {

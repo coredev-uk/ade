@@ -171,10 +171,18 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "title is missing")
 		return
 	}
+	kind := str(p, "issue_type")
+	if (kind != "" && kind != "issue" && kind != "task") || (kind == "task" && s.opts.noHierarchy) {
+		badRequest(w, "issue_type does not have a valid value")
+		return
+	}
 	now := s.st.clock
 	is := &issue{
 		ID: s.st.id(), IID: s.nextIssueIID(proj), Project: proj, Title: title, Desc: str(p, "description"),
 		State: "opened", Author: s.st.me, Created: now, Updated: now,
+	}
+	if kind == "task" {
+		is.Type = "task"
 	}
 	if l := str(p, "labels"); l != "" {
 		is.Labels = splitLabels(l)
@@ -298,6 +306,11 @@ func (s *Server) createLink(w http.ResponseWriter, r *http.Request) {
 	}
 	if typ != "relates_to" && s.tier != Premium {
 		forbidden(w) // blocks / is_blocked_by are licensed
+		return
+	}
+	if a.Parent == b || b.Parent == a {
+		// GitLab will not link two work items that are already parent and child.
+		writeJSON(w, http.StatusUnprocessableEntity, object{"message": "Issue(s) is a parent or child"})
 		return
 	}
 	for _, l := range s.st.links {

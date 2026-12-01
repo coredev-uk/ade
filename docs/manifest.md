@@ -172,19 +172,28 @@ child_title = "{parent_title}"
 child_body  = "templates/child.md"       # relative to the manifest
 link        = ["relates_to", "description"]
 child_issue = "auto"                      # auto | always | never
+child_type  = "task"                      # task | issue; GitLab only (GitHub uses sub-issues)
 mr          = { create = "ask", template = "Default", draft = true, closes = "child", mention = "parent", reviewer_group = "acme/reviewers", squash = true, remove_source_branch = true }
 ```
 
-- `child_issue`: `auto` creates a child issue in the code repo when the tracker is a different project, and none
-  when the issue already lives in the code repo. `always` / `never` force it. The child is linked back to the
-  tracker issue (`relates_to` link on GitLab, native sub-issue on GitHub) and carries a `Parent:` reference in
-  its description. Reading accepts any of these, so older data still resolves.
-  - On GitLab, `ade start` also places the child under the tracker issue in GitLab's work item hierarchy
-    (GraphQL `workItemUpdate`), where the instance has one. GitLab nests only some pairs of types (an issue
-    under an epic, a task under an issue), so it may refuse an issue under an issue. A refusal is a warning,
-    not a failure: the `relates_to` link and the `Parent:` line stay, and ADE remembers a refusal of the pair
-    of types for a week so later starts do not ask again. Any other error (a permission problem, say) is a
-    warning for that start only and is not remembered.
+- `child_issue`: `auto` creates a child in the code repo when the tracker is a different project, and none
+  when the issue already lives in the code repo. `always` / `never` force it. The child carries a `Parent:`
+  reference in its description and is tied to the tracker issue (a task under it in the hierarchy on GitLab,
+  a native sub-issue on GitHub). Reading accepts the hierarchy, the `Parent:` line and a `relates_to` link,
+  so older data still resolves.
+- `child_type`: what the child is where the forge has tasks (GitLab); `task` (the default) or `issue`. GitHub
+  keeps sub-issues whatever it says.
+  - On GitLab the child is a **task** created in the code repo (`issue_type=task`) and placed under the tracker
+    issue in GitLab's work item hierarchy (GraphQL `workItemUpdate`), where the instance has one. GitLab nests
+    a task under an issue across projects, and refuses a parent that is already linked to the child, so ADE
+    writes no `relates_to` link for a task it places: the hierarchy replaces it. If the parent write is
+    refused or fails, ADE links the task `relates_to` the tracker issue instead and says so in a note; the
+    `Parent:` line stays either way. A refusal of the pair of types is remembered for a week per pair of
+    projects and child type, so later starts do not ask again. Any other error (a permission problem, say)
+    is a note for that start only and is not remembered.
+  - With `child_type = "issue"` the child is a plain issue, linked `relates_to` the tracker issue and carrying
+    the `Parent:` line; ADE still tries the hierarchy, which GitLab refuses for an issue under an issue (a
+    note, remembered for a week).
   - To decide which tracker issue a code-repo issue belongs to, ADE asks in this order: the hierarchy parent
     (GraphQL, skipped silently where the instance or forge has none), the `Parent:` line, then a `relates_to`
     link from the child to a tracker issue. The hierarchy is read for every code-repo issue ADE lists, so a

@@ -16,7 +16,7 @@
 │                                                                                                  │
 │  Child issue ────────────────────────────────────────────────────────── conventions.child_issue  │
 │   ● auto    a child when the repo is not the tracker's                                           │
-│   ○ always  always a child issue                                                                 │
+│   ○ always  always a child (a task on GitLab)                                                    │
 │   ○ never   none: branch and MR reference the tracker issue                                      │
 │                                                                                                  │
 │  Main pane  ● shell  ○ omp  a toggles · shell + lazygit in the dev shell; ade ws edit opens you… │

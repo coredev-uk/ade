@@ -73,11 +73,13 @@ func newStartCmd() *cobra.Command {
 	var f startFlags
 	cmd := &cobra.Command{
 		Use:   "start <tracker-ref>",
-		Short: "Start work on a tracker issue: child issue, branch, draft MR, worktree",
+		Short: "Start work on a tracker issue: child, branch, draft MR, worktree",
 		Long: "Starts work on a tracker issue (PLAN 6.3). The app labels route it to repos; in each repo\n" +
-			"ade creates a child issue (copying type, assignee, milestone/iteration), links it to the\n" +
-			"tracker issue, moves the tracker's workflow label, creates the branch and a draft MR from\n" +
-			"the repo's template, then adds the worktree and opens the workspace.\n\n" +
+			"ade creates a child in the code repo (a task on GitLab, a sub-issue on GitHub; copying type,\n" +
+			"assignee, milestone/iteration) and places it under the tracker issue (conventions.child_type\n" +
+			"= \"issue\" makes a linked issue on GitLab instead), moves the tracker's workflow label,\n" +
+			"creates the branch and a draft MR from the repo's template, then adds the worktree and\n" +
+			"opens the workspace.\n\n" +
 			"It is idempotent: an existing child, branch or MR is found and reused, so a re-run creates\n" +
 			"nothing and a failed run resumes. --dry-run shows every write, and the MR body, first.\n" +
 			"<tracker-ref> is group/project#N, or N when one project is registered.",

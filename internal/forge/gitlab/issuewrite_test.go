@@ -422,3 +422,32 @@ func TestSetAssignees(t *testing.T) {
 		}
 	})
 }
+
+func TestCreateIssueTaskSendsIssueType(t *testing.T) {
+	forEachTier(t, func(t *testing.T, _ fake.Tier, c *gitlab.Client, srv *fake.Server) {
+		ctx := context.Background()
+		task, err := c.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Task", Task: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := c.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Issue"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if typ, _ := srv.IssueType(task.Ref); typ != "task" {
+			t.Errorf("task created as %q", typ)
+		}
+		if typ, _ := srv.IssueType(plain.Ref); typ != "issue" {
+			t.Errorf("issue created as %q", typ)
+		}
+		if !strings.Contains(task.WebURL, "/-/work_items/") {
+			t.Errorf("task url = %s, want a work item url", task.WebURL)
+		}
+		if got, err := c.Issue(ctx, task.Ref); err != nil || got.Ref != task.Ref {
+			t.Errorf("task read back = %+v, %v", got, err)
+		}
+		if !c.Tasks() {
+			t.Error("a GitLab with work items reports no tasks")
+		}
+	})
+}

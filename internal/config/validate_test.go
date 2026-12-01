@@ -157,6 +157,8 @@ requires = ["a.one"]
 		{"label pattern without value", header + "[labels.type]\npattern = \"type::\"\n", []string{"labels.type.pattern: pattern \"type::\" must contain {value}"}},
 		{"workflow pattern without value", header + "[labels.workflow]\npattern = \"wf\"\n", []string{"labels.workflow.pattern:"}},
 		{"bad workflow sync", header + "[labels.workflow]\nsync = \"sometimes\"\n", []string{"labels.workflow.sync:"}},
+		{"bad child type", header + "[conventions]\nchild_type = \"epic\"\n", []string{"conventions.child_type:"}},
+		{"good child type", header + "[conventions]\nchild_type = \"issue\"\n", nil},
 		{"bad iteration source", header + "[tracker]\niterations = { source = \"jira\" }\n", []string{"tracker.iterations.source:"}},
 		{"good iteration source", header + "[tracker]\niterations = { source = \"cadence\" }\n", nil},
 		{"unknown key warns", header + "colour = \"red\"\n", []string{"warn: colour: unknown key"}},

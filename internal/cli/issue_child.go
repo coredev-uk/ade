@@ -18,12 +18,14 @@ func newIssueChildCmd() *cobra.Command {
 	var f startFlags
 	cmd := &cobra.Command{
 		Use:   "child <tracker-ref> [--repo <repo>]",
-		Short: "Create the child issue of a tracker issue in a code repo, without starting work",
-		Long: "Does what the first steps of `ade start` do and nothing else: creates the child issue in the\n" +
-			"repo (copying type, assignee, milestone and iteration from the tracker issue), links it\n" +
-			"relates_to the tracker issue, and places it under it in the forge's hierarchy where the forge\n" +
-			"has one. No branch, MR, worktree, workflow label move or workspace. It is idempotent: an\n" +
-			"existing child is found and reused. The default repos are the ones the app labels route to.\n" +
+		Short: "Create the child of a tracker issue in a code repo, without starting work",
+		Long: "Does what the first steps of `ade start` do and nothing else: creates the child in the repo\n" +
+			"(a task on GitLab, a sub-issue on GitHub; copying type, assignee, milestone and iteration\n" +
+			"from the tracker issue) and places it under the tracker issue in the forge's hierarchy. A\n" +
+			"child the forge will not nest, or a conventions.child_type = \"issue\" child, is linked\n" +
+			"relates_to the tracker issue instead. No branch, MR, worktree, workflow label move or\n" +
+			"workspace. It is idempotent: an existing child is found and reused. The default repos are\n" +
+			"the ones the app labels route to.\n" +
 			"Writes are audited (forge.issue.create, .link, .parent); --dry-run shows them first.\n" +
 			"<tracker-ref> is group/project#N, or N when one project is registered.",
 		Example: "  ade issue child acme/tracker#128 --repo api\n  ade issue child 128 --repo api --dry-run --json",

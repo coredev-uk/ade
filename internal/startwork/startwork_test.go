@@ -65,10 +65,15 @@ func TestStartDraftCreatesLinkedChildMRAndWorktree(t *testing.T) {
 				t.Errorf("free child has iteration/weight: %+v %v", child.Iteration, child.Weight)
 			}
 
-			// Link in both directions.
-			links, _ := h.forge.Links(ctx, issueRef(tracker, 3))
-			if !slices.ContainsFunc(links, func(l forge.Link) bool { return l.Ref == *api.Child && l.Type == "relates_to" }) {
-				t.Errorf("tracker links = %+v", links)
+			// A task under the tracker in the hierarchy; the parent replaces the link.
+			if typ, _ := h.srv.IssueType(*api.Child); typ != "task" {
+				t.Errorf("child type = %q, want task", typ)
+			}
+			if got, ok := h.srv.Parent(*api.Child); !ok || got != issueRef(tracker, 3) {
+				t.Errorf("hierarchy parent of %v = %v, %v; want %s#3", api.Child, got, ok, tracker)
+			}
+			if links, _ := h.forge.Links(ctx, issueRef(tracker, 3)); len(links) != 0 {
+				t.Errorf("tracker links = %+v, want none: GitLab refuses a linked parent", links)
 			}
 
 			// Workflow label moved on the tracker.
@@ -122,10 +127,13 @@ func TestStartDraftCreatesLinkedChildMRAndWorktree(t *testing.T) {
 
 			// Every forge write is audited.
 			actions := h.auditActions()
-			for _, want := range []string{"forge.issue.create", "forge.issue.labels", "forge.issue.link", "forge.branch.create", "forge.mr.create", "git.worktree.add"} {
+			for _, want := range []string{"forge.issue.create", "forge.issue.labels", "forge.issue.parent", "forge.branch.create", "forge.mr.create", "git.worktree.add"} {
 				if !slices.Contains(actions, want) {
 					t.Errorf("audit log lacks %s: %v", want, actions)
 				}
+			}
+			if slices.Contains(actions, "forge.issue.link") {
+				t.Errorf("a task placed under its tracker was also linked: %v", actions)
 			}
 			if tier == fake.Premium && !slices.Contains(actions, "forge.issue.iteration") {
 				t.Errorf("iteration copy not audited: %v", actions)
@@ -177,9 +185,12 @@ func TestStartIsIdempotent(t *testing.T) {
 }
 
 func TestStartResumesAfterFailure(t *testing.T) {
-	for _, point := range []string{"CreateBranch", "LinkIssues", "CreateMR"} {
-		t.Run(point, func(t *testing.T) {
+	for _, tc := range []struct{ point, childType string }{{"CreateBranch", ""}, {"LinkIssues", "issue"}, {"CreateMR", ""}} {
+		childType := tc.childType
+		t.Run(tc.point, func(t *testing.T) {
 			h := newHarness(t, fake.Free)
+			h.m.Conventions.ChildType = childType
+			point := tc.point
 			h.forge.FailNext(point, errBoom)
 			_, res, err := h.start(3, draftApi())
 			if err == nil || !strings.Contains(err.Error(), "boom") {
@@ -216,8 +227,9 @@ func TestStartResumesAfterFailure(t *testing.T) {
 				t.Errorf("%d children carry the Parent: line, want 1", n)
 			}
 			links, _ := h.forge.Links(context.Background(), issueRef(tracker, 3))
-			if !slices.ContainsFunc(links, func(l forge.Link) bool { return l.Ref == child }) {
-				t.Errorf("link missing after resume: %+v", links)
+			linked := slices.ContainsFunc(links, func(l forge.Link) bool { return l.Ref == child })
+			if parent, placed := h.srv.Parent(child); childType == "issue" && !linked || childType == "" && (!placed || parent != issueRef(tracker, 3)) {
+				t.Errorf("child not tied to the tracker after resume: links %+v, parent %v %v", links, parent, placed)
 			}
 		})
 	}
@@ -570,9 +582,10 @@ func TestCrossRepoItemGetsAChildInEach(t *testing.T) {
 	if n != 1 {
 		t.Errorf("%d label moves, want 1", n)
 	}
-	links, _ := h.forge.Links(context.Background(), issueRef(tracker, 8))
-	if len(links) != 2 {
-		t.Errorf("links = %+v, want one per child", links)
+	for _, child := range []*forge.Ref{api.Child, web.Child} {
+		if got, ok := h.srv.Parent(*child); !ok || got != issueRef(tracker, 8) {
+			t.Errorf("hierarchy parent of %v = %v, %v; want %s#8", child, got, ok, tracker)
+		}
 	}
 }
 
@@ -821,6 +834,79 @@ func TestStartPlacesTheChildUnderTheTrackerInTheHierarchy(t *testing.T) {
 	}
 }
 
+// conventions.child_type = "issue" keeps the older shape: an issue, linked
+// relates_to, then a hierarchy parent attempt that GitLab refuses for an issue
+// under an issue.
+func TestStartChildTypeIssueCreatesALinkedIssue(t *testing.T) {
+	h := newHarness(t, fake.Free)
+	h.m.Conventions.ChildType = "issue"
+	_, res, err := h.start(3, draftApi())
+	if err != nil {
+		t.Fatalf("%v\n%+v", err, res.Steps)
+	}
+	api := target(t, res, "api")
+	if typ, _ := h.srv.IssueType(*api.Child); typ != "issue" {
+		t.Errorf("child type = %q, want issue", typ)
+	}
+	links, _ := h.forge.Links(context.Background(), issueRef(tracker, 3))
+	if !slices.ContainsFunc(links, func(l forge.Link) bool { return l.Ref == *api.Child && l.Type == "relates_to" }) {
+		t.Errorf("relates_to link missing: %+v", links)
+	}
+	if _, ok := h.srv.Parent(*api.Child); ok {
+		t.Error("an issue was placed under an issue")
+	}
+	if !slices.Contains(h.auditActions(), "forge.issue.parent") {
+		t.Errorf("the parent attempt is not audited: %v", h.auditActions())
+	}
+	if !slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "does not allow") }) {
+		t.Errorf("no note about the refused parent: %v", res.Notes)
+	}
+	before := h.mutations()
+	_, res2, err := h.start(4, draftApi())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.mutations() != before {
+		t.Errorf("the second start asked again (%d mutations)", h.mutations()-before)
+	}
+	if !slices.ContainsFunc(res2.Notes, func(n string) bool { return strings.Contains(n, "refused earlier") }) {
+		t.Errorf("the remembered refusal is not mentioned: %v", res2.Notes)
+	}
+}
+
+// A task the forge refuses to place is linked relates_to instead, and a
+// refusal remembered for tasks does not stop issues from being tried (and the
+// reverse).
+func TestStartLinksATaskTheHierarchyRefusesAndKeysRefusalsByType(t *testing.T) {
+	h := newHarness(t, fake.Free, fake.WithRefusedParents())
+	_, res, err := h.start(3, draftApi())
+	if err != nil {
+		t.Fatalf("%v\n%+v", err, res.Steps)
+	}
+	api := target(t, res, "api")
+	if typ, _ := h.srv.IssueType(*api.Child); typ != "task" {
+		t.Errorf("child type = %q, want task", typ)
+	}
+	links, _ := h.forge.Links(context.Background(), issueRef(tracker, 3))
+	if !slices.ContainsFunc(links, func(l forge.Link) bool { return l.Ref == *api.Child && l.Type == "relates_to" }) {
+		t.Errorf("fallback relates_to link missing: %+v", links)
+	}
+	if !slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "does not allow") }) {
+		t.Errorf("no note about the refused parent: %v", res.Notes)
+	}
+	if !slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "linked relates_to") }) {
+		t.Errorf("no note that the link was written instead: %v", res.Notes)
+	}
+	before := h.mutations()
+	h.m.Conventions.ChildType = "issue"
+	if _, _, err := h.start(4, draftApi()); err != nil {
+		t.Fatal(err)
+	}
+	if h.mutations() == before {
+		t.Error("a remembered refusal for tasks suppressed the parent attempt for an issue")
+	}
+}
+
 // GitLab nests only some pairs of types: a refusal is a note, the link and
 // Parent: line stand, and the next start does not ask again.
 func TestStartKeepsTheLinkWhenTheHierarchyRefusesAndDoesNotAskAgain(t *testing.T) {
@@ -884,6 +970,9 @@ func TestStartWithoutAHierarchyIsQuiet(t *testing.T) {
 	_, res, err := h.start(3, draftApi())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if typ, _ := h.srv.IssueType(*target(t, res, "api").Child); typ != "issue" {
+		t.Errorf("child type = %q, want an issue where the instance has no work items", typ)
 	}
 	for _, n := range res.Notes {
 		if strings.Contains(n, "hierarchy") {
@@ -1093,12 +1182,12 @@ func TestOnlyChildCreatesJustTheLinkedChild(t *testing.T) {
 		t.Errorf("branches %v -> %v: a branch was made", branchesBefore, branches)
 	}
 	actions := h.auditActions()
-	for _, want := range []string{"forge.issue.create", "forge.issue.link", "forge.issue.parent"} {
+	for _, want := range []string{"forge.issue.create", "forge.issue.parent"} {
 		if !slices.Contains(actions, want) {
 			t.Errorf("audit lacks %s: %v", want, actions)
 		}
 	}
-	for _, not := range []string{"forge.branch.create", "forge.mr.create", "forge.issue.labels"} {
+	for _, not := range []string{"forge.branch.create", "forge.mr.create", "forge.issue.labels", "forge.issue.link"} {
 		if slices.Contains(actions, not) {
 			t.Errorf("audit has %s: %v", not, actions)
 		}
@@ -1400,5 +1489,85 @@ func TestBaseBranchSurvivesRerunsAndMRAfterBranchOnly(t *testing.T) {
 	plan, _, err = h.env.Start(ctx, h.resolve(3), based("api", "main"), true)
 	if err != nil || plan.Targets[0].Base != "release/1.2" || len(plan.Warnings) == 0 {
 		t.Errorf("--base main over an MR into release/1.2: err %v, base %q, warnings %q", err, plan.Targets[0].Base, plan.Warnings)
+	}
+}
+
+// A legacy issue child (a Parent: line, no link, no hierarchy parent) keeps its
+// own type: it is linked like an issue, its refused parent is remembered for
+// issues only, and the next start still places a new task.
+func TestExistingIssueChildIsNotTreatedAsATask(t *testing.T) {
+	h := newHarness(t, fake.Free)
+	ctx := context.Background()
+	legacy, err := h.forge.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Legacy child", Description: "Parent: " + tracker + "#3\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res, err := h.start(3, draftApi())
+	if err != nil {
+		t.Fatalf("%v\n%+v", err, res.Steps)
+	}
+	if api := target(t, res, "api"); api.Child == nil || *api.Child != legacy.Ref {
+		t.Fatalf("child = %v, want the legacy issue %v", api.Child, legacy.Ref)
+	}
+	links, _ := h.forge.Links(ctx, issueRef(tracker, 3))
+	if !slices.ContainsFunc(links, func(l forge.Link) bool { return l.Ref == legacy.Ref }) {
+		t.Errorf("the legacy issue was not linked: %+v", links)
+	}
+	_, res, err = h.start(4, draftApi())
+	if err != nil {
+		t.Fatalf("%v\n%+v", err, res.Steps)
+	}
+	api := target(t, res, "api")
+	if got, ok := h.srv.Parent(*api.Child); !ok || got != issueRef(tracker, 4) {
+		t.Errorf("new task parent = %v, %v; an issue's refusal must not stop tasks", got, ok)
+	}
+	if slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "refused earlier") }) {
+		t.Errorf("a task was held back by an issue's refusal: %v", res.Notes)
+	}
+}
+
+// With conventions.link leaving out relates_to a task is still placed.
+func TestTaskIsPlacedWithoutARelatesToLinkConvention(t *testing.T) {
+	h := newHarness(t, fake.Free)
+	h.m.Conventions.Link = []string{"description"}
+	_, res, err := h.start(3, draftApi())
+	if err != nil {
+		t.Fatalf("%v\n%+v", err, res.Steps)
+	}
+	api := target(t, res, "api")
+	if got, ok := h.srv.Parent(*api.Child); !ok || got != issueRef(tracker, 3) {
+		t.Errorf("parent = %v, %v; want the tracker", got, ok)
+	}
+	if slices.Contains(h.auditActions(), "forge.issue.link") {
+		t.Errorf("a link was written against the manifest: %v", h.auditActions())
+	}
+}
+
+// A hierarchy read that fails must not make a re-run place the task again.
+func TestRerunWithAFailedHierarchyReadDoesNotPlaceTheTaskAgain(t *testing.T) {
+	h := newHarness(t, fake.Free)
+	if _, res, err := h.start(3, draftApi()); err != nil {
+		t.Fatalf("%v\n%+v", err, res.Steps)
+	}
+	before := h.mutations()
+	h.forge.FailNext("Children", errBoom)
+	if _, _, err := h.start(3, draftApi()); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v, want the hierarchy read failure", err)
+	}
+	if h.mutations() != before {
+		t.Errorf("%d more mutations after a failed hierarchy read", h.mutations()-before)
+	}
+}
+
+// The link fallback is only noted once the link was written.
+func TestRefusedTaskNoteDoesNotClaimALinkThatFailed(t *testing.T) {
+	h := newHarness(t, fake.Free, fake.WithRefusedParents())
+	h.forge.FailNext("LinkIssues", errBoom)
+	_, res, err := h.start(3, draftApi())
+	if err == nil {
+		t.Fatal("the failed link did not fail the step")
+	}
+	if slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "linked relates_to") }) {
+		t.Errorf("a note claims a link that was not written: %v", res.Notes)
 	}
 }

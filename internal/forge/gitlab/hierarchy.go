@@ -170,7 +170,7 @@ func (c *Client) workItemChunk(ctx context.Context, group string, chunk []forge.
 }
 
 // workItem reads the id, parent and children off a node. A parent or child
-// that is not an issue (an epic, a task) fails ParseRef and is dropped.
+// that is not an issue (an epic) fails ParseRef and is dropped.
 func (n wireWorkItemNode) workItem() workItem {
 	wi := workItem{id: n.ID}
 	for _, w := range n.Widgets {
@@ -189,6 +189,10 @@ func (n wireWorkItemNode) workItem() workItem {
 	}
 	return wi
 }
+
+// Tasks implements forge.TaskWriter: a task is a work item, so an instance has
+// them where it has the work item hierarchy.
+func (c *Client) Tasks() bool { return c.hierarchyUnavailable() == nil }
 
 // Parents implements forge.Parenter. Issues the instance does not return
 // (no permission, deleted) are absent, as are those without a parent.

@@ -287,12 +287,16 @@ func (e *Env) createChild(ctx context.Context, p Plan, rt *runtime, sr *StepResu
 	spec := rt.tp.Child
 	d := forge.IssueDraft{
 		Title: spec.Title, Description: spec.Body, Labels: spec.Labels, AssigneeIDs: spec.AssigneeIDs,
-		MilestoneID: spec.MilestoneID, Weight: spec.Weight,
+		MilestoneID: spec.MilestoneID, Weight: spec.Weight, Task: spec.Task,
 	}
 	is, err := e.Forge.CreateIssue(ctx, rt.tp.Target.Project, d)
+	kind := "issue"
+	if spec.Task {
+		kind = "task"
+	}
 	e.audit(p, "forge.issue.create", rt.tp.Target.Project, map[string]any{
 		"title": spec.Title, "labels": spec.Labels, "assignees": spec.AssigneeIDs, "milestone": spec.MilestoneID,
-		"parent": p.Item.String(), "iid": is.Ref.IID,
+		"parent": p.Item.String(), "iid": is.Ref.IID, "type": kind,
 	}, is.WebURL, err)
 	if err != nil {
 		return err
@@ -323,12 +327,27 @@ func (e *Env) link(ctx context.Context, p Plan, rt *runtime, res *Result) error 
 	if rt.child.IsZero() {
 		return errors.New("no child issue to link")
 	}
+	task := rt.tp.Child.Task
+	if task {
+		// GitLab refuses a parent that is already linked to the child, so the
+		// hierarchy goes first and replaces the link where it places the task.
+		if e.setParent(ctx, p, rt.child, true, res) {
+			return nil
+		}
+		if !contains(p.in.Manifest.Conventions.Link, "relates_to", true) {
+			return nil // the manifest wants no link: the Parent: line is the tie
+		}
+	}
 	err := e.Forge.LinkIssues(ctx, p.Item, rt.child, "relates_to")
 	e.audit(p, "forge.issue.link", p.Item.String(), map[string]any{"to": rt.child.String(), "type": "relates_to"}, "", err)
 	if err != nil {
 		return err
 	}
-	e.setParent(ctx, p, rt.child, res)
+	if task {
+		res.Notes = append(res.Notes, fmt.Sprintf("%s linked relates_to %s instead of being placed under it", rt.child, p.Item))
+	} else {
+		e.setParent(ctx, p, rt.child, false, res)
+	}
 	return nil
 }
 
@@ -337,35 +356,42 @@ func (e *Env) link(ctx context.Context, p Plan, rt *runtime, res *Result) error 
 // retry on every start would only repeat the refusal.
 const parentRefusedTTL = 7 * 24 * time.Hour
 
-// ParentRefusedKey is the kv key of a remembered refusal to place issues of
-// childProject under issues of trackerProject.
-func ParentRefusedKey(forgeName, trackerProject, childProject string) string {
-	return "startwork:parent-refused:" + forgeName + ":" + trackerProject + ":" + childProject
+// ParentRefusedKey is the kv key of a remembered refusal to place a child of
+// childType ("task" or "issue") in childProject under issues of trackerProject.
+func ParentRefusedKey(forgeName, trackerProject, childProject, childType string) string {
+	return "startwork:parent-refused:" + forgeName + ":" + trackerProject + ":" + childProject + ":" + childType
 }
 
 // setParent also places the child under the tracker issue in the forge's
-// hierarchy, where it has one. It is best effort: the relates_to link and the
-// Parent: line already tie the two together, so a refusal (the forge only
-// nests some pairs of types, such as an issue under an epic) or an unreachable
-// hierarchy is a note, not a failed step, and a refusal of the pair of types is
-// remembered (a success forgets it).
-func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, res *Result) {
+// hierarchy, where it has one, and reports whether it did. For an issue it is
+// best effort: the relates_to link and the Parent: line already tie the two
+// together, so a refusal (the forge only nests some pairs of types, such as an
+// issue under an epic) or an unreachable hierarchy is a note, not a failed
+// step. For a task the caller writes the relates_to link when the task was not
+// placed. A refusal of the pair of types is remembered (a success forgets it).
+func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, task bool, res *Result) bool {
+	stands := "the relates_to link and Parent: line stand"
+	childType := "issue"
+	if task {
+		stands = "the Parent: line stands"
+		childType = "task"
+	}
 	pr, ok := e.Forge.(forge.Parenter)
 	if !ok {
-		return
+		return false
 	}
 	st, serr := e.App.Cache()
-	key := ParentRefusedKey(p.in.Manifest.Forge, p.Item.Project, child.Project)
+	key := ParentRefusedKey(p.in.Manifest.Forge, p.Item.Project, child.Project, childType)
 	now := time.Now()
 	if serr == nil {
 		if refused, ok := store.Peek[bool](st, key, parentRefusedTTL, now); ok && refused {
-			res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: refused earlier (the relates_to link and Parent: line stand)", child, p.Item))
-			return
+			res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: refused earlier (%s)", child, p.Item, stands))
+			return false
 		}
 	}
 	err := pr.SetParent(ctx, child, p.Item)
 	if errors.Is(err, forge.ErrUnavailable) {
-		return // an instance without a hierarchy has nothing to warn about
+		return false // an instance without a hierarchy has nothing to warn about
 	}
 	e.audit(p, "forge.issue.parent", child.String(), map[string]any{"parent": p.Item.String()}, "", err)
 	switch {
@@ -373,14 +399,16 @@ func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, res *Resul
 		if serr == nil {
 			store.Put(st, key, now, false) // a pair that nests after all is not refused
 		}
+		return true
 	case errors.Is(err, forge.ErrParentRefused):
 		if serr == nil {
 			store.Put(st, key, now, true)
 		}
-		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: the forge does not allow that pair of types (the relates_to link and Parent: line stand)", child, p.Item))
+		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: the forge does not allow that pair of types (%s)", child, p.Item, stands))
 	default:
-		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: %v (the relates_to link and Parent: line stand)", child, p.Item, err))
+		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: %v (%s)", child, p.Item, err, stands))
 	}
+	return false
 }
 
 func (e *Env) copyIteration(ctx context.Context, p Plan, rt *runtime, sr *StepResult, res *Result) error {

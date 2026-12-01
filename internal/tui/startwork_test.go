@@ -237,7 +237,7 @@ func TestStartDialogDraftFlow(t *testing.T) {
 
 	// Confirm: every write as a station line, the body, the template's quick actions.
 	e.want("Confirm", "5 forge writes", "api", "ade-demo-env/api",
-		"+ forge", "create child issue in ade-demo-env/api", "set workflow::in progress on "+trk(3).String(),
+		"+ forge", "create task in ade-demo-env/api", "set workflow::in progress on "+trk(3).String(),
 		"create branch "+startwork.ChildIIDPlaceholder+"-retry-failed-webhook-deliveries from main", "open draft MR",
 		"MR · api", "template Default", "Closes "+startwork.ChildPlaceholder, "Part of "+trk(3).String(),
 		"Quick actions", "keep  add labels", "keep  request review from @reviewer-rae", "/assign_reviewer @reviewer-rae")
@@ -252,7 +252,7 @@ func TestStartDialogDraftFlow(t *testing.T) {
 	if e.m.sw.stage != swDone {
 		t.Fatalf("stage after confirm = %v (err %v)", e.m.sw.stage, e.m.sw.err)
 	}
-	e.want("created", "child issue", "draft MR")
+	e.want("created", "child ", "draft MR")
 
 	res := e.m.sw.result
 	api := res.Targets[0]
@@ -347,7 +347,7 @@ func TestStartDialogCrossRepoOffersRequiredRepo(t *testing.T) {
 	e.want("[ ] api", "web requires api: also a child here?")
 	e.press(" ") // select api again
 	e.press("enter")
-	e.want("◎ "+trk(8).String(), "┣━● api", "┗━● web", "create child issue in ade-demo-env/api", "create child issue in ade-demo-env/web")
+	e.want("◎ "+trk(8).String(), "┣━● api", "┗━● web", "create task in ade-demo-env/api", "create task in ade-demo-env/web")
 	e.press("p")
 	e.want("MR · web", "no template in ade-demo-env/web")
 }
@@ -722,7 +722,7 @@ func TestNarrowCrossRepoConfirmKeepsItsKeys(t *testing.T) {
 	e.selectRow(trk(8).String())
 	e.press("s", "enter")
 	out := e.screen()
-	e.want("◎ "+trk(8).String(), "┣━● api", "┗━● web", "+ forge child issue, link, branch, draft MR", "Quick actions",
+	e.want("◎ "+trk(8).String(), "┣━● api", "┗━● web", "+ forge child, link, branch, draft MR", "Quick actions",
 		"keep  add labels", "keep  request review", "enter confirm", "x keep/strip", "p next repo")
 	if !strings.Contains(out, e.m.g.Border.BottomLeft) {
 		t.Errorf("the dialog's bottom border is cut off:\n%s", out)

@@ -21,6 +21,56 @@ func WithRefusedParents() Option { return func(o *options) { o.refuseParents = t
 // problem of the request (permission, a locked issue) rather than of the types.
 func WithParentError(msg string) Option { return func(o *options) { o.parentError = msg } }
 
+// wrongParentTypeMessage is what GitLab answers when the two work items may
+// not nest by type (an issue under an issue, anything under a task);
+// linkedParentMessage is its answer for a pair that already has an issue link,
+// and alreadyParentedMessage for a child already placed under that parent.
+const (
+	wrongParentTypeMessage = "it's not allowed to add this type of parent item"
+	linkedParentMessage    = "cannot assign a linked work item as a parent"
+	alreadyParentedMessage = "work item is already assigned to this parent"
+)
+
+func (is *issue) isTask() bool { return is.Type == "task" }
+
+// typeName is the issue_type GitLab reports.
+func (is *issue) typeName() string {
+	if is.isTask() {
+		return "task"
+	}
+	return "issue"
+}
+
+// webSegment is the path segment of the issue's web_url: tasks open as work
+// items.
+func (is *issue) webSegment() string {
+	if is.isTask() {
+		return "work_items"
+	}
+	return "issues"
+}
+
+// linked reports whether a and b have an issue link, in either direction.
+func (st *state) linked(a, b *issue) bool {
+	for _, l := range st.links {
+		if (l.A == a && l.B == b) || (l.A == b && l.B == a) {
+			return true
+		}
+	}
+	return false
+}
+
+// IssueType reports the issue_type of an issue: "issue" or "task".
+func (s *Server) IssueType(ref forge.Ref) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	is, err := s.issue(ref)
+	if err != nil {
+		return "", false
+	}
+	return is.typeName(), true
+}
+
 // WithForbiddenParents makes workItemUpdate answer 403, as it does for a token
 // without the write scope, while the work item reads keep working.
 func WithForbiddenParents() Option { return func(o *options) { o.forbidParents = true } }
@@ -134,6 +184,18 @@ func (s *Server) setParentMutation(w http.ResponseWriter, vars map[string]any) {
 	child, parent := byID("id"), byID("parentId")
 	if child == nil || parent == nil || s.opts.refuseParents {
 		reply(refusedParentMessage)
+		return
+	}
+	if !child.isTask() || parent.isTask() {
+		reply(wrongParentTypeMessage)
+		return
+	}
+	if s.st.linked(child, parent) {
+		reply(linkedParentMessage)
+		return
+	}
+	if child.Parent == parent {
+		reply(alreadyParentedMessage)
 		return
 	}
 	child.Parent = parent

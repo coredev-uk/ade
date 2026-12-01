@@ -2,6 +2,7 @@ package fake
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/coredev-uk/ade/internal/forge"
@@ -112,9 +113,9 @@ func (s *Server) issueJSON(is *issue, ctx *project) object {
 		"description": is.Desc, "state": is.State, "created_at": ts(is.Created), "updated_at": ts(is.Updated),
 		"closed_at": tsp(is.Closed), "closed_by": nil, "labels": labels,
 		"milestone": s.milestoneJSON(is.Milestone), "assignees": usersJSON(is.Assignees),
-		"author": userJSON(is.Author), "type": "ISSUE", "issue_type": "issue",
+		"author": userJSON(is.Author), "type": strings.ToUpper(is.typeName()), "issue_type": is.typeName(),
 		"user_notes_count": s.userNotes(s.st.ref(is.Project, is.IID, forge.KindIssue)), "merge_requests_count": 0, "due_date": nil, "confidential": false,
-		"web_url":    s.webURL(fmt.Sprintf("%s/-/issues/%d", is.Project.Path, is.IID)),
+		"web_url":    s.webURL(fmt.Sprintf("%s/-/%s/%d", is.Project.Path, is.webSegment(), is.IID)),
 		"references": refsJSON(s.st.ref(is.Project, is.IID, forge.KindIssue), ctx),
 		"has_tasks":  total > 0, "task_completion_status": object{"count": total, "completed_count": done},
 	}

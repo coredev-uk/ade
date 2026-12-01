@@ -16,7 +16,7 @@
                               [m│[m                                                                                                  [m│[m
                               [m│[m  [1mChild issue[m [2m──────────────────────────────────────────────────────────[m [2mconventions.child_issue[m  [m│[m
                               [m│[m   ● [1mauto[m    [2ma child when the repo is not the tracker's[m                                           [m│[m
-                              [m│[m   ○ always  [2malways a child issue[m                                                                 [m│[m
+                              [m│[m   ○ always  [2malways a child (a task on GitLab)[m                                                    [m│[m
                               [m│[m   ○ never   [2mnone: branch and MR reference the tracker issue[m                                      [m│[m
                               [m│[m                                                                                                  [m│[m
                               [m│[m  [2mMain pane  [m● [1mshell[m  ○ omp  [2ma toggles · shell + lazygit in the dev shell; ade ws edit opens you…[m [m│[m
