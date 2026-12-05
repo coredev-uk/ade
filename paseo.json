@@ -1,0 +1,10 @@
+{
+  "worktree": {
+    "setup": ["nix develop -c true"]
+  },
+  "scripts": {
+    "lint": { "command": "nix develop -c golangci-lint run ./..." },
+    "test": { "command": "nix develop -c go test ./..." },
+    "race": { "command": "nix develop -c env CGO_ENABLED=1 go test -race -count=1 ./..." }
+  }
+}
