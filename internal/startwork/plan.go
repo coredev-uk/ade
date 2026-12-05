@@ -197,8 +197,11 @@ type Found struct {
 	Base   string       `json:"base,omitempty"`
 	Child  *forge.Issue `json:"child,omitempty"`
 	Linked bool         `json:"linked,omitempty"`
-	Branch string       `json:"branch,omitempty"`
-	MR     *forge.MR    `json:"mr,omitempty"`
+	// Tasks reports the child is created as a task: the forge has tasks and
+	// conventions.child_type is not "issue".
+	Tasks  bool      `json:"tasks,omitempty"`
+	Branch string    `json:"branch,omitempty"`
+	MR     *forge.MR `json:"mr,omitempty"`
 	// ClosedMR is the latest closed (not merged) MR of Branch when no open or
 	// merged MR exists and Choices.NewMR is unset: the MR step stops at it.
 	ClosedMR *forge.MR `json:"closed_mr,omitempty"`
@@ -276,6 +279,9 @@ type ChildSpec struct {
 	Title       string  `json:"title"`
 	Body        string  `json:"body"`
 	AssigneeIDs []int64 `json:"assignee_ids,omitempty"`
+	// Task makes the child a task (the forge nests it under the tracker issue)
+	// rather than an issue.
+	Task bool `json:"task,omitempty"`
 }
 
 // MRSpec describes the MR of one target.
@@ -627,7 +633,8 @@ func childSpec(in PlanInput, t Target) ChildSpec {
 	if title == "" {
 		title = tr.Title
 	}
-	spec := ChildSpec{Title: title, Body: childBody(in.ChildBody, vars)}
+	task := in.Found[t.Name].childTask()
+	spec := ChildSpec{Title: title, Body: childBody(in.ChildBody, vars, task), Task: task}
 	for _, a := range tr.Assignees {
 		spec.AssigneeIDs = append(spec.AssigneeIDs, a.ID)
 	}
@@ -640,8 +647,12 @@ func childSpec(in PlanInput, t Target) ChildSpec {
 // childBody renders the child's description: the manifest's body template when
 // present, always with the "Parent:" reference line that makes the child findable
 // again (reading accepts it, and idempotency depends on it).
-func childBody(tmpl string, vars map[string]string) string {
-	body := "Implementation issue for " + vars["parent_ref"] + "."
+func childBody(tmpl string, vars map[string]string, task bool) string {
+	kind := "issue"
+	if task {
+		kind = "task"
+	}
+	body := "Implementation " + kind + " for " + vars["parent_ref"] + "."
 	if tmpl != "" {
 		body = strings.TrimSpace(expand(tmpl, vars))
 	}
@@ -797,16 +808,23 @@ func childSteps(in PlanInput, tp TargetPlan) []Step {
 		return nil
 	}
 	var steps []Step
-	if f.Child != nil {
+	task := tp.Child.Task
+	switch {
+	case f.Child != nil && task:
+		steps = append(steps, Step{Kind: StepChild, Repo: repo, Done: true, Text: fmt.Sprintf("child %s exists", f.Child.Ref)})
+	case f.Child != nil:
 		steps = append(steps, Step{Kind: StepChild, Repo: repo, Done: true, Text: fmt.Sprintf("child issue %s exists", f.Child.Ref)})
-	} else {
+	case task:
+		steps = append(steps, Step{Kind: StepChild, Repo: repo, Write: true, Text: fmt.Sprintf("create task in %s: %s", t.Project, tp.Child.Title)})
+	default:
 		steps = append(steps, Step{Kind: StepChild, Repo: repo, Write: true, Text: fmt.Sprintf("create child issue in %s: %s", t.Project, tp.Child.Title)})
 	}
-	if contains(in.Manifest.Conventions.Link, "relates_to", true) {
-		steps = append(steps, Step{
-			Kind: StepLink, Repo: repo, Done: f.Child != nil && f.Linked, Write: true,
-			Text: fmt.Sprintf("link %s relates_to the child (and Parent: line)", in.Item.Ref),
-		})
+	if task || contains(in.Manifest.Conventions.Link, "relates_to", true) {
+		text := fmt.Sprintf("link %s relates_to the child (and Parent: line)", in.Item.Ref)
+		if task {
+			text = fmt.Sprintf("place the task under %s (and Parent: line)", in.Item.Ref)
+		}
+		steps = append(steps, Step{Kind: StepLink, Repo: repo, Done: f.Child != nil && f.Linked, Write: true, Text: text})
 	}
 	return steps
 }
@@ -916,4 +934,13 @@ func contains(list []string, want string, dflt bool) bool {
 		return dflt
 	}
 	return slices.Contains(list, want)
+}
+
+// childTask reports whether the child is a task: the one that exists, else the
+// one that would be created.
+func (f Found) childTask() bool {
+	if f.Child != nil {
+		return f.Child.Task
+	}
+	return f.Tasks
 }

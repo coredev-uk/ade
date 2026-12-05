@@ -281,10 +281,14 @@ func (e *Env) run(ctx context.Context, p Plan, m *config.Manifest, rt *runtime, 
 
 func (e *Env) createChild(ctx context.Context, p Plan, rt *runtime, sr *StepResult) error {
 	spec := rt.tp.Child
-	d := forge.IssueDraft{Title: spec.Title, Description: spec.Body, AssigneeIDs: spec.AssigneeIDs}
+	d := forge.IssueDraft{Title: spec.Title, Description: spec.Body, AssigneeIDs: spec.AssigneeIDs, Task: spec.Task}
 	is, err := e.Forge.CreateIssue(ctx, rt.tp.Target.Project, d)
+	kind := "issue"
+	if spec.Task {
+		kind = "task"
+	}
 	e.audit(p, "forge.issue.create", rt.tp.Target.Project, map[string]any{
-		"title": spec.Title, "assignees": spec.AssigneeIDs, "parent": p.Item.String(), "iid": is.Ref.IID,
+		"title": spec.Title, "assignees": spec.AssigneeIDs, "parent": p.Item.String(), "iid": is.Ref.IID, "type": kind,
 	}, is.WebURL, err)
 	if err != nil {
 		return err
@@ -315,32 +319,52 @@ func (e *Env) link(ctx context.Context, p Plan, rt *runtime, res *Result) error 
 	if rt.child.IsZero() {
 		return errors.New("no child issue to link")
 	}
+	task := rt.tp.Child.Task
+	if task {
+		// GitLab refuses a parent that is already linked to the child, so the
+		// hierarchy goes first and replaces the link where it places the task.
+		if e.setParent(ctx, p, rt.child, true, res) {
+			return nil
+		}
+		if !contains(p.in.Manifest.Conventions.Link, "relates_to", true) {
+			return nil // the manifest wants no link: the Parent: line is the tie
+		}
+	}
 	err := e.Forge.LinkIssues(ctx, p.Item, rt.child, "relates_to")
 	e.audit(p, "forge.issue.link", p.Item.String(), map[string]any{"to": rt.child.String(), "type": "relates_to"}, "", err)
 	if err != nil {
 		return err
 	}
-	e.setParent(ctx, p, rt.child, res)
+	if task {
+		res.Notes = append(res.Notes, fmt.Sprintf("%s linked relates_to %s instead of being placed under it", rt.child, p.Item))
+	} else {
+		e.setParent(ctx, p, rt.child, false, res)
+	}
 	return nil
 }
 
 // setParent also places the child under the tracker issue in the forge's
-// hierarchy, where it has one. It is best effort: the relates_to link and the
-// Parent: line already tie the two together, so a refusal (the forge only
-// nests some pairs of types, such as an issue under an epic) or an unreachable
-// hierarchy is a note, not a failed step. It is tried on every start: GitLab
-// decides by each pair's work item types, not by project, so one refusal says
-// nothing about the next tracker issue. Before an error becomes a note the
-// hierarchy is read back, so a child that is under the tracker issue after all
-// is never reported as not placed.
-func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, res *Result) {
+// hierarchy, where it has one, and reports whether it did. For an issue it is
+// best effort: the relates_to link and the Parent: line already tie the two
+// together, so a refusal (the forge only nests some pairs of types, such as an
+// issue under an epic) or an unreachable hierarchy is a note, not a failed
+// step. For a task the caller writes the relates_to link when the task was not
+// placed. It is tried on every start: GitLab decides by each pair's work item
+// types, not by project, so one refusal says nothing about the next tracker
+// issue. Before an error becomes a note the hierarchy is read back, so a child
+// that is under the tracker issue after all is never reported as not placed.
+func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, task bool, res *Result) bool {
+	stands := "the relates_to link and Parent: line stand"
+	if task {
+		stands = "the Parent: line stands"
+	}
 	pr, ok := e.Forge.(forge.Parenter)
 	if !ok {
-		return
+		return false
 	}
 	err := pr.SetParent(ctx, child, p.Item)
 	if errors.Is(err, forge.ErrUnavailable) {
-		return // an instance without a hierarchy has nothing to warn about
+		return false // an instance without a hierarchy has nothing to warn about
 	}
 	placed := err == nil
 	if !placed {
@@ -351,11 +375,13 @@ func (e *Env) setParent(ctx context.Context, p Plan, child forge.Ref, res *Resul
 	e.audit(p, "forge.issue.parent", child.String(), map[string]any{"parent": p.Item.String(), "placed": placed}, "", err)
 	switch {
 	case placed:
+		return true
 	case errors.Is(err, forge.ErrParentRefused):
-		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: the forge does not allow that pair of types (the relates_to link and Parent: line stand)", child, p.Item))
+		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: the forge does not allow that pair of types (%s)", child, p.Item, stands))
 	default:
-		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: %v (the relates_to link and Parent: line stand)", child, p.Item, err))
+		res.Notes = append(res.Notes, fmt.Sprintf("%s not placed under %s in the hierarchy: %v (%s)", child, p.Item, err, stands))
 	}
+	return false
 }
 
 // sameIssue compares two issue refs by project and iid, whatever kind each

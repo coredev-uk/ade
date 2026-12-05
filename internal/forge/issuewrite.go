@@ -23,6 +23,9 @@ type IssueDraft struct {
 	AssigneeIDs []int64
 	MilestoneID int64
 	Weight      *int
+	// Task creates a task, the type a forge nests under an issue, instead of
+	// an issue. It is only sent to a TaskWriter whose Tasks reports true.
+	Task bool
 }
 
 // MRDraft is a new merge request. A Draft MR is created in the forge's draft
@@ -90,6 +93,13 @@ type IssueWriter interface {
 	// ListFiles lists the file paths directly inside dir at ref; a missing
 	// directory is empty, not an error.
 	ListFiles(ctx context.Context, project, ref, dir string) ([]string, error)
+}
+
+// TaskWriter is a forge whose issues take tasks as children (GitLab work
+// items): IssueDraft.Task creates one. Tasks reports whether this instance has
+// them. A forge without tasks does not implement it.
+type TaskWriter interface {
+	Tasks() bool
 }
 
 // ReviewerGroupReader lists who is behind a reviewer group, on forges whose

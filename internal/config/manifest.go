@@ -228,12 +228,16 @@ type Ready struct {
 }
 
 type Conventions struct {
-	Branch       string   `toml:"branch"`
-	ChildTitle   string   `toml:"child_title"`
-	ChildBody    string   `toml:"child_body"`
-	Link         []string `toml:"link"`
-	ChildIssue   string   `toml:"child_issue"`   // auto | always | never
-	CommitPrefix string   `toml:"commit_prefix"` // e.g. "GL-{parent}"; see commitmsg
+	Branch     string   `toml:"branch"`
+	ChildTitle string   `toml:"child_title"`
+	ChildBody  string   `toml:"child_body"`
+	Link       []string `toml:"link"`
+	ChildIssue string   `toml:"child_issue"` // auto | always | never
+	// ChildType is what the child is where the forge has tasks (GitLab):
+	// "task" (the default) places a task under the tracker issue, "issue"
+	// makes a plain issue. Forges without tasks (GitHub) ignore it.
+	ChildType    string `toml:"child_type"`    // task | issue
+	CommitPrefix string `toml:"commit_prefix"` // e.g. "GL-{parent}"; see commitmsg
 	// CommitPrefixHook installs ADE's commit-msg hook into each worktree start
 	// work makes, so the developer's own first commit gets commit_prefix too
 	// (`ade ws hook install` does it for any worktree). A commit-msg hook the

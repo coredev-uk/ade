@@ -206,7 +206,7 @@ func TestSyncKeepsAnOpenChildOfADoneTrackerAsItsOwnEntry(t *testing.T) {
 	}
 }
 
-// parenter wraps a client, failing Parents with err once set.
+// parenter wraps a client, failing the hierarchy reads with err once set.
 type parenter struct {
 	*gitlab.Client
 	err error
@@ -217,6 +217,13 @@ func (p *parenter) Parents(ctx context.Context, refs []forge.Ref) (map[forge.Ref
 		return nil, p.err
 	}
 	return p.Client.Parents(ctx, refs)
+}
+
+func (p *parenter) Children(ctx context.Context, parent forge.Ref) ([]forge.Ref, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	return p.Client.Children(ctx, parent)
 }
 
 // A failing hierarchy read is not a missing hierarchy: the edges of the last

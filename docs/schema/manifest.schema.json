@@ -24,6 +24,14 @@
         "child_title": {
           "type": "string"
         },
+        "child_type": {
+          "description": "task (default) creates the child as a task under the tracker issue where the forge has tasks (GitLab); issue makes a plain issue. GitHub always uses a sub-issue.",
+          "enum": [
+            "task",
+            "issue"
+          ],
+          "type": "string"
+        },
         "commit_prefix": {
           "description": "Prefix for the first commit of an MR (and a squash merge message) that ADE makes, e.g. \"GL-{parent}\". Placeholders: {parent} (tracker issue iid), {child} (child issue iid, else the branch's leading number, else the parent's), {project}.",
           "type": "string"

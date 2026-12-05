@@ -4,7 +4,7 @@
 │                                                                              │
 │  Confirm ─────────────────────────────────── 5 forge writes · 2 local steps  │
 │ ●━ api ade-demo-env/api                                                      │
-│ ┗━ + forge child issue, link, branch, draft MR · + local worktree, workspace │
+│ ┗━ + forge child, link, branch, draft MR · + local worktree, workspace       │
 │ ┃ + forge set workflow::in progress on ade-demo-env/tracker#3                │
 │                                                                              │
 │  MR · api ──────────────────────────────────────────────── template Default  │

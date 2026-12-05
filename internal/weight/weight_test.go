@@ -321,3 +321,21 @@ func TestGitHubWeightRidesOnLabels(t *testing.T) {
 		t.Errorf("audit = %+v", es)
 	}
 }
+
+// A task start work placed under its tracker issue has no link and no Parent:
+// line the weight could read: the hierarchy is its tie, and it follows.
+func TestChildPlacedInTheHierarchyFollowsTheWeight(t *testing.T) {
+	h := newHarness(t, fake.Free, config.WeightSource{Source: "label"})
+	ctx := context.Background()
+	task, err := h.c.CreateIssue(ctx, apiProj, forge.IssueDraft{Title: "Placed task", Task: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.SetParent(ctx, task.Ref, iref(tracker, 3)); err != nil {
+		t.Fatal(err)
+	}
+	tg := h.target(3)
+	if len(tg.Children) != 1 || tg.Children[0].Issue.Ref != task.Ref {
+		t.Fatalf("children = %+v, want the placed task", tg.Children)
+	}
+}

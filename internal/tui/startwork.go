@@ -26,7 +26,7 @@ import (
 // The Start work dialog (PLAN 6.3). `s` on a Home item opens it; `M` creates
 // the MR for work started as Branch only. It is a short flow, not a yes/no:
 //
-//	choose   repos (app labels preselect), mode, child issue
+//	choose   repos (app labels preselect), mode, child
 //	confirm  every write as a station list, the MR body from the template,
 //	         its quick actions each kept or stripped
 //	done     what was created, with the references
@@ -113,7 +113,7 @@ var swChildren = []struct {
 	what   string
 }{
 	{startwork.ChildAuto, "a child when the repo is not the tracker's"},
-	{startwork.ChildAlways, "always a child issue"},
+	{startwork.ChildAlways, "always a child (a task on GitLab)"},
 	{startwork.ChildNever, "none: branch and MR reference the tracker issue"},
 }
 
@@ -1123,7 +1123,7 @@ func stepWord(k startwork.StepKind) string {
 		return "draft MR"
 	}
 	if k == startwork.StepChild {
-		return "child issue"
+		return "child"
 	}
 	return string(k)
 }
@@ -1281,7 +1281,7 @@ func doneText(g glyphs, s startwork.StepResult, inner int) string {
 	}
 	switch s.Kind {
 	case startwork.StepChild:
-		return "child issue " + s.Ref
+		return "child " + s.Ref
 	case startwork.StepBranch:
 		return "branch " + s.Ref
 	case startwork.StepMR:
