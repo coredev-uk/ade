@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/coredev-uk/ade/compare/v0.5.0...v0.6.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **start:** on GitLab the child start work creates is now a task under the tracker issue, not a child issue linked relates_to. Set `conventions.child_type = "issue"` in the team manifest to keep the old behaviour.
+
+### Features
+
+* **start:** on GitLab, start work creates a task under the tracker issue ([#72](https://github.com/coredev-uk/ade/issues/72)) ([293cb88](https://github.com/coredev-uk/ade/commit/293cb882088667182670e83a8402664da69bc30d))
+
 ## [0.5.0](https://github.com/coredev-uk/ade/compare/v0.4.0...v0.5.0) (2026-11-29)
 
 
